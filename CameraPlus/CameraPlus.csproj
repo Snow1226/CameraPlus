@@ -12,17 +12,17 @@
         <EnableFrameworkPathOverride>true</EnableFrameworkPathOverride>
         <FrameworkPathOverride>$(BeatSaberDir)\Beat Saber_Data\Managed</FrameworkPathOverride>
         <MarkPackageReferencesAsExternallyResolved>false</MarkPackageReferencesAsExternallyResolved>
-        <Configurations>Debug;Release;Debug v1.40.8;Release v1.40.8</Configurations>
+        <Configurations>Debug;Release;Debug-v1.40.8;Release-v1.40.8</Configurations>
         <Platforms>AnyCPU</Platforms>
     </PropertyGroup>
 
-    <PropertyGroup Condition=" '$(Configuration)' == 'Debug v1.40.8' ">
+    <PropertyGroup Condition=" '$(Configuration)' == 'Debug-v1.40.8' ">
       <DebugSymbols Condition=" '$(DebugSymbols)' == '' ">true</DebugSymbols>
       <DefineConstants>$(DefineConstants);v1_40_8;DEBUG</DefineConstants>
       <Optimize Condition=" '$(Optimize)' == '' ">false</Optimize>
     </PropertyGroup>
 
-    <PropertyGroup Condition=" '$(Configuration)' == 'Release v1.40.8' ">
+    <PropertyGroup Condition=" '$(Configuration)' == 'Release-v1.40.8' ">
       <DefineConstants>$(DefineConstants);v1_40_8</DefineConstants>
       <Optimize Condition=" '$(Optimize)' == '' ">true</Optimize>
     </PropertyGroup>
@@ -47,7 +47,7 @@
             <HintPath>$(BeatSaberDir)\Beat Saber_Data\Managed\BeatmapCore.dll</HintPath>
             <Private>false</Private>
         </Reference>
-        <Reference Include="BeatSaber.Multiplayer.Core">
+        <Reference Include="BeatSaber.Multiplayer.Core" Condition="'$(GameVersion)' != '1.40.8'">
             <HintPath>$(BeatSaberDir)\Beat Saber_Data\Managed\BeatSaber.Multiplayer.Core.dll</HintPath>
             <Private>false</Private>
         </Reference>
@@ -57,10 +57,6 @@
         </Reference>
         <Reference Include="BGNetCore">
             <HintPath>$(BeatSaberDir)\Beat Saber_Data\Managed\BGNetCore.dll</HintPath>
-            <Private>false</Private>
-        </Reference>
-        <Reference Include="BSML">
-            <HintPath>$(BeatSaberDir)\Plugins\BSML.dll</HintPath>
             <Private>false</Private>
         </Reference>
         <Reference Include="DataModels">
@@ -92,7 +88,7 @@
             <Private>false</Private>
         </Reference>
         <Reference Include="Klak.Spout.Runtime">
-          <HintPath>..\..\..\..\..\Programs\BSManager\BSInstances\1.42.2\Plugins\Klak.Spout.Runtime.dll</HintPath>
+          <HintPath>Library\Klak.Spout.Runtime.dll</HintPath>
         </Reference>
         <Reference Include="Main">
             <HintPath>$(BeatSaberDir)\Beat Saber_Data\Managed\Main.dll</HintPath>

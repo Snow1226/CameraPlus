@@ -14,7 +14,7 @@ namespace CameraPlus.Behaviours
         private Quaternion _rotation = Quaternion.identity;
         private float _yAngle;
         private Vector3 _multiOffsetPosition;
-        private Quaternion _multiOffsetRotation;
+        private Quaternion _multiOffsetRotation = Quaternion.identity;
 
         protected virtual void LateUpdate()
         {

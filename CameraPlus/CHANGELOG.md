@@ -1,3 +1,6 @@
+# v7.8.3 Changes
+- Fixed an issue where the camera's position would occasionally become incorrect.
+
 # v7.8.2 Changes
 - Fixed an issue where the MovementScript Dot effect was not being applied. (Issue #34)  
 
