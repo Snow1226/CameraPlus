@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Reflection;
 using IPA;
 using IPA.Config;
@@ -36,15 +36,25 @@ namespace CameraPlus
             _harmony = new Harmony("com.brian91292.beatsaber.cameraplus");
             _harmony.PatchAll(Assembly.GetExecutingAssembly());
 
-            if (HarmonyPatches.FPFCToggleEnable.TargetMethod() != null)
-            {
-                _harmony.PatchAll(typeof(HarmonyPatches.FPFCToggleEnable));
-                _harmony.PatchAll(typeof(HarmonyPatches.FPFCToggleDisbale));
-            }
-            else
-                Log.Warn("SiraUtil Not Detected.");
-
             cameraController = new GameObject("CameraPlusController").AddComponent<CameraPlusController>();
+
+            try
+            {
+                var activate = HarmonyPatches.FPFCToggleEnable.TargetMethod();
+                var deactivate = HarmonyPatches.FPFCToggleDisbale.TargetMethod();
+                if (activate == null || deactivate == null)
+                {
+                    Log.Warn("SiraUtil FPFC methods unavailable. Skipping FPFC integration.");
+                    return;
+                }
+
+                _harmony.Patch(activate, postfix: new HarmonyMethod(typeof(HarmonyPatches.FPFCToggleEnable), "Postfix"));
+                _harmony.Patch(deactivate, postfix: new HarmonyMethod(typeof(HarmonyPatches.FPFCToggleDisbale), "Postfix"));
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"Failed to initialize SiraUtil FPFC integration: {ex}");
+            }
         }
 
         [OnExit]

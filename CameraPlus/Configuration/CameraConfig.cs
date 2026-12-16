@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using UnityEngine;
 using Newtonsoft.Json;
@@ -76,8 +76,6 @@ namespace CameraPlus.Configuration
         private multiplayerElemetns _multiplayer = new multiplayerElemetns();
         [JsonProperty("VMCProtocol")]
         private vmcProtocolElements _vmcProtocol = new vmcProtocolElements();
-        [JsonProperty("WebCamera")]
-        private webCameraElements _webCameraElements = new webCameraElements();
         [JsonProperty("CameraEffect")]
         private CameraEffectStruct _cameraEffect = new CameraEffectStruct
         {
@@ -205,7 +203,6 @@ namespace CameraPlus.Configuration
         public cameraExtensionsElements cameraExtensions { get => _cameraExtensions; set { _cameraExtensions = value; } }
         public multiplayerElemetns multiplayer { get => _multiplayer; set { _multiplayer = value; } }
         public vmcProtocolElements vmcProtocol { get => _vmcProtocol; set { _vmcProtocol = value; } }
-        public webCameraElements webCamera { get => _webCameraElements; set { _webCameraElements = value; } }
         public SpoutCameraElements spout { get => _spout; set { _spout = value; } }
         public CameraEffectStruct cameraEffect { get => _cameraEffect; set { _cameraEffect = value; } }
 
@@ -691,15 +688,9 @@ namespace CameraPlus.Configuration
             else
                 builder &= ~(1 << Layer.Saber);
 
-            if (visibleObject.wall.HasValue ? visibleObject.wall.Value : layerSetting.wall)
-                builder |= 1 << TransparentWallsPatch.WallLayerMask;
-            else
-                builder &= ~(1 << TransparentWallsPatch.WallLayerMask);
-
-            if (visibleObject.wallFrame.HasValue ? visibleObject.wallFrame.Value : layerSetting.wallFrame)
-                builder |= 1 << Layer.Obstracle;
-            else
-                builder &= ~(1 << Layer.Obstracle);
+            // Keep the game's layer mask intact. The displacement pass filters walls by layer.
+            cam.ShowWallCore = visibleObject.wall ?? layerSetting.wall;
+            cam.ShowWallFrame = visibleObject.wallFrame ?? layerSetting.wallFrame;
 
             if (visibleObject.notes.HasValue ? visibleObject.notes.Value : layerSetting.notes)
             {
@@ -942,36 +933,6 @@ namespace CameraPlus.Configuration
         [JsonProperty("Receiver Port")]
         public int receiverPort = 39540;
     }
-    [JsonObject(MemberSerialization.OptIn)]
-    public class webCameraElements
-    {
-        [JsonProperty("WebCameraName")]
-        public string name = string.Empty;
-        [JsonProperty("AutoConnect")]
-        public bool autoConnect = false;
-        [JsonProperty("ChromaKeyColor")]
-        private float[] color = new float[] { 0f, 0f, 0f };
-        [JsonProperty("ChromaKeyHue")]
-        public float hue = 0f;
-        [JsonProperty("ChromaKeySaturation")]
-        public float saturation = 0f;
-        [JsonProperty("ChromaKeyBrightness")]
-        public float brightness = 0f;
-        public Color chromaKeyColor
-        {
-            get
-            {
-                return new Color(color[0], color[1], color[2], 0);
-            }
-            set
-            {
-                color[0] = value.r;
-                color[1] = value.g;
-                color[2] = value.b;
-            }
-        }
-    }
-
     [JsonObject(MemberSerialization.OptIn)]
     public class SpoutCameraElements
     {

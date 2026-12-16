@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
     <Import Project="CameraPlus.csproj.user" Condition="Exists('CameraPlus.csproj.user')"/>
 
@@ -12,19 +12,8 @@
         <EnableFrameworkPathOverride>true</EnableFrameworkPathOverride>
         <FrameworkPathOverride>$(BeatSaberDir)\Beat Saber_Data\Managed</FrameworkPathOverride>
         <MarkPackageReferencesAsExternallyResolved>false</MarkPackageReferencesAsExternallyResolved>
-        <Configurations>Debug;Release;Debug v1.40.8;Release v1.40.8</Configurations>
+        <Configurations>Debug;Release</Configurations>
         <Platforms>AnyCPU</Platforms>
-    </PropertyGroup>
-
-    <PropertyGroup Condition=" '$(Configuration)' == 'Debug v1.40.8' ">
-      <DebugSymbols Condition=" '$(DebugSymbols)' == '' ">true</DebugSymbols>
-      <DefineConstants>$(DefineConstants);v1_40_8;DEBUG</DefineConstants>
-      <Optimize Condition=" '$(Optimize)' == '' ">false</Optimize>
-    </PropertyGroup>
-
-    <PropertyGroup Condition=" '$(Configuration)' == 'Release v1.40.8' ">
-      <DefineConstants>$(DefineConstants);v1_40_8</DefineConstants>
-      <Optimize Condition=" '$(Optimize)' == '' ">true</Optimize>
     </PropertyGroup>
 
     <ItemGroup>
@@ -39,6 +28,14 @@
     </ItemGroup>
 
     <ItemGroup>
+        <Reference Include="Unity.RenderPipelines.Universal.Runtime">
+            <HintPath>$(FrameworkPathOverride)\Unity.RenderPipelines.Universal.Runtime.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
+        <Reference Include="Unity.RenderPipelines.Core.Runtime">
+            <HintPath>$(FrameworkPathOverride)\Unity.RenderPipelines.Core.Runtime.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
         <Reference Include="0Harmony">
             <HintPath>$(BeatSaberDir)\Libs\0Harmony.dll</HintPath>
             <Private>false</Private>
@@ -79,6 +76,14 @@
             <HintPath>$(BeatSaberDir)\Beat Saber_Data\Managed\HMLib.dll</HintPath>
             <Private>false</Private>
         </Reference>
+        <Reference Include="BGLib.UnityExtension">
+            <HintPath>$(FrameworkPathOverride)\BGLib.UnityExtension.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
+        <Reference Include="Rendering">
+            <HintPath>$(BeatSaberDir)\Beat Saber_Data\Managed\Rendering.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
         <Reference Include="HMRendering">
             <HintPath>$(BeatSaberDir)\Beat Saber_Data\Managed\HMRendering.dll</HintPath>
             <Private>false</Private>
@@ -92,7 +97,7 @@
             <Private>false</Private>
         </Reference>
         <Reference Include="Klak.Spout.Runtime">
-          <HintPath>..\..\..\..\..\Programs\BSManager\BSInstances\1.42.2\Plugins\Klak.Spout.Runtime.dll</HintPath>
+          <HintPath>Library\Klak.Spout.Runtime.dll</HintPath>
         </Reference>
         <Reference Include="Main">
             <HintPath>$(BeatSaberDir)\Beat Saber_Data\Managed\Main.dll</HintPath>
@@ -173,8 +178,6 @@
     </ItemGroup>
 
     <ItemGroup>
-      <None Remove="Resources\ColorPick.png" />
-      <EmbeddedResource Include="Resources\ColorPick.png" />
       <None Remove="Resources\ExampleMovementScript.json" />
       <EmbeddedResource Include="Resources\ExampleMovementScript.json" />
       <None Remove="Resources\Resize_DiagLeft.png" />
@@ -201,8 +204,6 @@
       <EmbeddedResource Include="Resources\sw_off.png" />
       <None Remove="Resources\sw_on.png" />
       <EmbeddedResource Include="Resources\sw_on.png" />
-      <None Remove="Resources\Xross.png" />
-      <EmbeddedResource Include="Resources\Xross.png" />
       <None Remove="Resources\Shader\customshader" />
       <EmbeddedResource Include="Resources\Shader\customshader" />
     </ItemGroup>

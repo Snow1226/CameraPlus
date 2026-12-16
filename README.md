@@ -6,8 +6,7 @@ Therefore, CameraPlus is no longer registered in ModAssistant.
 This is the version where I will add the features I want without permission.  
 
 # Supported game versions
-BeatSaber 1.42.0 - 1.44.1  
-BeatSaver 1.40.8
+Beat Saber 1.47.0 (URP)
 
 # Requirements
 CameraPlus is an external plugin.  
@@ -105,9 +104,6 @@ If you plan on adding any new dependencies which are located in the Beat Saber d
 ### Modify build-in shader
 To create customshader, you need to open the UnityProject folder from UnityEditor and create an AssetBundle.  
 This shader is Unity built-in shader modified by [Reiya1013](https://github.com/Reiya1013).
-
-### I borrowed the following shaders for Chroma Key.  
-[hecomi/uChromaKey](https://github.com/hecomi/uChromaKey)
 
 ### The Spout library references the following:
 [Klak Spout](https://github.com/keijiro/KlakSpout)

@@ -25,8 +25,7 @@ namespace CameraPlus.UI
             Profile,
             MovementScript,
             SettingConverter,
-            ExternalLink,
-            ChromaKey
+            ExternalLink
         }
         public enum CameraPlusSettingState
         {
@@ -48,8 +47,7 @@ namespace CameraPlus.UI
         public enum ExternalLinkState
         {
             VMCProtocol,
-            SpoutReceiver,
-            WebCamera
+            SpoutReceiver
         }
         public enum EffectSettingState
         {
@@ -99,9 +97,6 @@ namespace CameraPlus.UI
         private string[] _scriptList;
         private int _currentScriptPage;
 
-        private int _selectedWebCam = 0;
-        private string[] _webCamList;
-        private int _currentWebCamPage = 0;
 
         private int _selectedSpoutReceiver = 0;
         private string[] _spoutReceiverList;
@@ -139,7 +134,6 @@ namespace CameraPlus.UI
             _configList = CameraUtilities.CameraSettingList(Plugin.cameraController.CurrentProfile);
             _selectedConfig = SelectedListNumber(_configList, Path.GetFileName(_cameraPlus.Config.FilePath));
 
-            _webCamList = Plugin.cameraController.WebCameraList();
 
             _spoutReceiverList = SpoutManager.GetSourceNames().ToList().ToArray();
             Plugin.Log.Notice($"Spout Receiver List Count {SpoutManager.GetSourceNames().Length}");
@@ -840,72 +834,6 @@ namespace CameraPlus.UI
                                 break;
 
 
-                            case ExternalLinkState.WebCamera:
-                                _selectedWebCam = MenuUI.SelectionGrid(0, 3, _selectedWebCam, ref _currentWebCamPage, _webCamList, _cameraPlus.Config.webCamera.name, 8, 10);
-
-                                if (MenuUI.ToggleSwitch(8, 3, "Auto\nConnect", _cameraPlus.Config.webCamera.autoConnect, 4, 3, 1.5f))
-                                    _cameraPlus.Config.webCamera.autoConnect = !_cameraPlus.Config.webCamera.autoConnect;
-                                if (!Plugin.cameraController.inProgressCalibration())
-                                {
-                                    if (!_cameraPlus.webCamScreen)
-                                    {
-                                        if (MenuUI.Button(8, 6, "Connect", 4, 3))
-                                            _cameraPlus.CreateWebCamScreen();
-                                    }
-                                    else
-                                    {
-                                        if (MenuUI.Button(8, 6, "Disconnect", 4, 3))
-                                            _cameraPlus.DisableWebCamScreen();
-                                    }
-                                }
-                                if (!_cameraPlus.webCamScreen)
-                                {
-                                    if (!Plugin.cameraController.inProgressCalibration())
-                                    {
-                                        if (MenuUI.Button(8, 9, "Calibration", 4, 3))
-                                            Plugin.cameraController.WebCameraCalibration(_cameraPlus);
-                                    }
-                                    else
-                                    {
-                                        if (MenuUI.Button(8, 9, "Abort Cal", 4, 3))
-                                            Plugin.cameraController.DestroyCalScreen();
-                                    }
-                                }
-                                if (_cameraPlus.webCamScreen)
-                                {
-                                    MenuUI.Label(0, 13, "Chromakey", 6, 2);
-                                    if (MenuUI.Button(6, 13, "Pick Chromakey Color", 6, 2))
-                                    {
-                                        _cameraPlus.webCamScreen.colorPickState = true;
-                                        UnityEngine.Cursor.SetCursor(MenuUI.MouseCursorTexture[4], new Vector2(0, 0), CursorMode.Auto);
-                                    }
-                                    var r = _cameraPlus.webCamScreen.ChromakeyR;
-                                    var g = _cameraPlus.webCamScreen.ChromakeyG;
-                                    var b = _cameraPlus.webCamScreen.ChromakeyB;
-                                    MenuUI.Label(0, 15, "R", 6, 2);
-                                    MenuUI.Label(6, 15, "G", 6, 2);
-                                    MenuUI.Label(0, 19, "B", 6, 2);
-                                    if (MenuUI.DoubleSpinBox(0, 17, ref r, 0.01f, 0.1f, 0, 1, 2, 6, 2))
-                                        _cameraPlus.webCamScreen.ChromakeyR = r;
-                                    if (MenuUI.DoubleSpinBox(6, 17, ref g, 0.01f, 0.1f, 0, 1, 2, 6, 2))
-                                        _cameraPlus.webCamScreen.ChromakeyG = g;
-                                    if (MenuUI.DoubleSpinBox(0, 21, ref b, 0.01f, 0.1f, 0, 1, 2, 6, 2))
-                                        _cameraPlus.webCamScreen.ChromakeyB = b;
-
-                                    var hue = _cameraPlus.webCamScreen.ChromakeyHue;
-                                    var sat = _cameraPlus.webCamScreen.ChromakeySaturation;
-                                    var bri = _cameraPlus.webCamScreen.ChromakeyBrightness;
-                                    MenuUI.Label(0, 23, "Hue", 6, 2);
-                                    MenuUI.Label(6, 23, "Saturation", 6, 2);
-                                    MenuUI.Label(0, 27, "Brightness", 6, 2);
-                                    if (MenuUI.DoubleSpinBox(0, 25, ref hue, 0.01f, 0.1f, 0, 1, 2, 6, 2))
-                                        _cameraPlus.webCamScreen.ChromakeyHue = hue;
-                                    if (MenuUI.DoubleSpinBox(6, 25, ref sat, 0.01f, 0.1f, 0, 1, 2, 6, 2))
-                                        _cameraPlus.webCamScreen.ChromakeySaturation = sat;
-                                    if (MenuUI.DoubleSpinBox(0, 29, ref bri, 0.01f, 0.1f, 0, 1, 2, 6, 2))
-                                        _cameraPlus.webCamScreen.ChromakeyBrightness = bri;
-                                }
-                                break;
                             case ExternalLinkState.SpoutReceiver:
                                 _selectedSpoutReceiver = MenuUI.SelectionGrid(0, 3, _selectedSpoutReceiver, ref _currentSpoutReceiverPage, _spoutReceiverList, _cameraPlus.Config.spout.reciverName, 8, 10);
 

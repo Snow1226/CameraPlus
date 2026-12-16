@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections;
@@ -6,6 +6,8 @@ using System.Collections.Generic;
 using IPA.Utilities;
 using UnityEngine;
 using UnityEngine.XR;
+using UnityEngine.Rendering.Universal;
+using HarmonyLib;
 using UnityEngine.SceneManagement;
 using Screen = UnityEngine.Screen;
 using CameraPlus.Configuration;
@@ -53,6 +55,8 @@ namespace CameraPlus.Behaviours
         }
 
         internal Camera _cam;
+        internal bool ShowWallCore = true;
+        internal bool ShowWallFrame = true;
         internal CameraPreviewQuad _quad;
         internal RenderTexture _camRenderTexture;
         internal CameraOrigin _cameraOrigin;
@@ -91,7 +95,6 @@ namespace CameraPlus.Behaviours
         internal bool turnToHead = false;
         internal Vector3 turnToHeadOffset = Vector3.zero;
         internal bool turnToHeadHorizontal = false;
-        internal WebCamScreen webCamScreen = null;
         internal CameraEffectStruct effectElements = new CameraEffectStruct();
         private bool _initializeExternalSender = false;
         internal bool renderScreen = true;
@@ -100,6 +103,7 @@ namespace CameraPlus.Behaviours
 
         //private SpoutSender _spout = null;
 
+        private BloomPrePassRendererSO _bloomRenderer;
         private VMCAvatarMarionette _marionette = null;
         public virtual void Init(CameraConfig config)
         {
@@ -121,25 +125,63 @@ namespace CameraPlus.Behaviours
             var c = CameraUtilities.GetMainCamera();
             if(c==null)
                 c = CameraUtilities.GetMainCameraInactive();
-            var gameObj = Instantiate(c, Vector3.zero, Quaternion.identity, _cameraOrigin.gameObject.transform);
-            gameObj.transform.localScale = Vector3.one;
-
+            // Do not instantiate the HMD hierarchy. Its tracking, LIV and scene controllers
+            // would run Awake/OnEnable on every profile change, even if destroyed afterwards.
+            var source = c.GetComponent<Camera>();
+            var gameObj = new GameObject(Path.GetFileName(Config.FilePath));
             gameObj.SetActive(false);
-            gameObj.name = "Camera Plus";
-            gameObj.tag = "Untagged";
-
-            _cam = gameObj.GetComponent<Camera>();
-            _cam.stereoTargetEye = StereoTargetEyeMask.None;
+            gameObj.transform.SetParent(_cameraOrigin.transform, false);
+            _cam = gameObj.AddComponent<Camera>();
+            _cam.CopyFrom(source);
+            _cam.targetTexture = null;
+            _cam.rect = new Rect(0, 0, 1, 1);
+            _cam.ResetWorldToCameraMatrix();
+            _cam.ResetProjectionMatrix();
+            _cam.ResetCullingMatrix();
             _cam.enabled = true;
-            _cam.name = Path.GetFileName(Config.FilePath);
 
-            foreach (var child in _cam.transform.Cast<Transform>())
-                Destroy(child.gameObject);
-            var destroyList = new string[] { "AudioListener", "LIV", "MainCamera", "MeshCollider", "TrackedPoseDriver", "DepthTextureController","SimpleCameraController" };
-            foreach (var component in _cam.GetComponents<Behaviour>())
-                if (destroyList.Contains(component.GetType().Name)) Destroy(component);
+            var data = gameObj.AddComponent<UniversalAdditionalCameraData>();
+            var sourceData = source.GetComponent<UniversalAdditionalCameraData>();
+            if (sourceData)
+            {
+                data.SetRenderer(AccessTools.FieldRefAccess<UniversalAdditionalCameraData, int>(sourceData, "m_RendererIndex"));
+                data.renderShadows = sourceData.renderShadows;
+                data.renderPostProcessing = sourceData.renderPostProcessing;
+                data.volumeLayerMask = sourceData.volumeLayerMask;
+                data.volumeTrigger = _cam.transform;
+            }
+            data.allowXRRendering = false;
+            data.renderType = CameraRenderType.Base;
+            data.requiresDepthTexture = true;
+            data.requiresColorTexture = true;
 
+            var sourceBloom = source.GetComponent<BloomPrePass>();
+            if (sourceBloom && sourceBloom.passRenderer != null)
+            {
+                var bloom = gameObj.AddComponent<BloomPrePass>();
+                bloom.CopyComponent(sourceBloom);
+                // The renderer owns mutable light meshes and compute buffers in addition
+                // to the per-camera render data. Neither should be shared with the HMD.
+                _bloomRenderer = Instantiate(sourceBloom.passRenderer);
+                AccessTools.Field(typeof(BloomPrePass), "_bloomPrepassRenderer").SetValue(bloom, _bloomRenderer);
+                AccessTools.Field(typeof(BloomPrePass), "_bloomPrePassRenderData").SetValue(bloom, null);
+                bloom.SetMode(BloomPrePass.Mode.RenderAndSetData);
+                bloom.enabled = sourceBloom.enabled;
+            }
+
+            var sourceEffect = source.GetComponent<MainEffectController>();
+            if (sourceEffect)
+            {
+                var effect = gameObj.AddComponent<MainEffectController>();
+                foreach (var name in new[] { "_mainEffectContainer", "_fadeValue" })
+                {
+                    var field = AccessTools.Field(typeof(MainEffectController), name);
+                    field.SetValue(effect, field.GetValue(sourceEffect));
+                }
+                effect.enabled = sourceEffect.enabled;
+            }
             gameObj.SetActive(true);
+            Plugin.Log.Notice($"CameraPlus {_cam.name}: source={source.name}, effect={sourceEffect?.container?.mainEffect?.GetType().Name}, independent bloom={_bloomRenderer != null}");
 
             transform.localPosition = Vector3.zero;
             transform.localRotation = Quaternion.identity;
@@ -172,38 +214,8 @@ namespace CameraPlus.Behaviours
 
             Plugin.cameraController.OnSetCullingMask.AddListener(OnCullingMaskChangeEvent);
             Plugin.cameraController.OnFPFCToggleEvent.AddListener(OnFPFCToglleEvent);
-            if (Config.webCamera.autoConnect)
-                CreateWebCamScreen();
             if (Config.spout.reciverAutoConnect)
                 CreateSpoutScreen();
-        }
-
-        internal void CreateWebCamScreen()
-        {
-            if (webCamScreen)
-            {
-                ChangeWebCamScreen();
-                return;
-            }
-            webCamScreen = new GameObject("WebCamScreen").AddComponent<WebCamScreen>();
-            webCamScreen.transform.SetParent(transform);
-            webCamScreen.AddWebCamScreen(Config.webCamera.name, this);
-        }
-        internal void ChangeWebCamScreen()
-        {
-            if (!webCamScreen)
-            {
-                CreateWebCamScreen();
-                return;
-            }
-            webCamScreen.ChangeCamera(Config.webCamera.name);
-        }
-        internal void DisableWebCamScreen()
-        {
-            if (!webCamScreen) return;
-            webCamScreen.DisconnectWebCam();
-            Destroy(webCamScreen.gameObject);
-            webCamScreen = null;
         }
 
         internal void CreateSpoutScreen()
@@ -270,8 +282,21 @@ namespace CameraPlus.Behaviours
                 AddMovementScript();
         }
 
+        private void BeforeCamera(UnityEngine.Rendering.ScriptableRenderContext context, Camera camera)
+        {
+            if (camera == _cam && (!ShowWallCore || !ShowWallFrame))
+                TransparentWallsPatch.HideForCamera(camera, ShowWallCore, ShowWallFrame);
+        }
+
+        private void AfterCamera(UnityEngine.Rendering.ScriptableRenderContext context, Camera camera)
+        {
+            if (camera == _cam) TransparentWallsPatch.Restore(camera);
+        }
+
         public void OnEnable()
         {
+            UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += BeforeCamera;
+            UnityEngine.Rendering.RenderPipelineManager.endCameraRendering += AfterCamera;
             if (Config != null)
             {
                 if (Config.vmcProtocol.mode == VMCProtocolMode.Sender)
@@ -287,6 +312,9 @@ namespace CameraPlus.Behaviours
 
         public void OnDisable()
         {
+            UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= BeforeCamera;
+            UnityEngine.Rendering.RenderPipelineManager.endCameraRendering -= AfterCamera;
+            TransparentWallsPatch.Restore(_cam);
             Plugin.cameraController.externalSender.RemoveTask(this);
             _initializeExternalSender = false;
             Plugin.cameraController.ScreenCamera.UnregistrationCamera(this);
@@ -300,6 +328,7 @@ namespace CameraPlus.Behaviours
             Plugin.cameraController.ActiveSceneChanged -= SceneManager_activeSceneChanged;
 
             _cameraMovement?.Shutdown();
+            if (_bloomRenderer) Destroy(_bloomRenderer);
 
             _camRenderTexture?.Release();
 
@@ -311,8 +340,6 @@ namespace CameraPlus.Behaviours
 
             Plugin.cameraController.OnSetCullingMask.RemoveListener(OnCullingMaskChangeEvent);
 
-            if (webCamScreen)
-                DisableWebCamScreen();
 
             if (_quad)
                 Destroy(_quad);
@@ -374,7 +401,7 @@ namespace CameraPlus.Behaviours
                 var h = (int)Math.Round(Config.screenHeight * Config.renderScale);
 
                 var changed = _camRenderTexture?.width != w || _camRenderTexture?.height != h ||
-                            _camRenderTexture?.antiAliasing != _camRenderTexture.antiAliasing;
+                            _camRenderTexture?.antiAliasing != Config.antiAliasing;
 
                 if (changed)
                 {
@@ -820,7 +847,6 @@ namespace CameraPlus.Behaviours
                 Config.screenPosX = Mathf.Clamp(Config.screenPosX, 0, Screen.width - Config.screenWidth);
                 Config.screenPosY = Mathf.Clamp(Config.screenPosY, 0, Screen.height - Config.screenHeight);
                 ScreenRect = Config.rect;
-                webCamScreen?.ChangeWebCamRectScale(Config.screenHeight);
 
                 CreateScreenRenderTexture();
             }

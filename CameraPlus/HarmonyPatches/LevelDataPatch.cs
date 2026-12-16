@@ -1,7 +1,3 @@
-﻿using System;
-using System.Linq;
-using System.Collections.Generic;
-using System.Reflection;
 using HarmonyLib;
 
 namespace CameraPlus.HarmonyPatches
@@ -13,7 +9,9 @@ namespace CameraPlus.HarmonyPatches
 
         static void Prefix(LevelSelectionNavigationController __instance)
         {
-			is360Level = __instance.beatmapKey.beatmapCharacteristic.containsRotationEvents;
+            var characteristic = __instance.beatmapKey.characteristic;
+            is360Level = characteristic == BeatmapCharacteristic.Degree360 ||
+                         characteristic == BeatmapCharacteristic.Degree90;
         }
     }
 }

@@ -25,15 +25,15 @@ namespace CameraPlus.HarmonyPatches
         //Temporarily monitor FPFCToggle of SiraUtil due to FPFC change in 1.29.4
         internal static MethodBase TargetMethod()
         {
-            PluginMetadata siraUtil = PluginManager.GetPluginFromId("SiraUtil");
-            if (siraUtil != null)
-            {
-                return siraUtil.Assembly.GetType("SiraUtil.Tools.FPFC.FPFCToggle").GetMethod("EnableFPFC", BindingFlags.Instance | BindingFlags.NonPublic);
-            }
-            else return null;
+            return PluginManager.GetPluginFromId("SiraUtil")?.Assembly?
+                .GetType("SiraUtil.Tools.FPFC.CameraController")?
+                .GetMethod("Activate", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                    null, Type.EmptyTypes, null);
         }
+
         internal static void Postfix()
         {
+            if (!Plugin.cameraController) return;
             Plugin.cameraController.isFPFC = true;
 #if DEBUG
             Plugin.Log.Notice("SiraUtil FPFC Toggle Enable");
@@ -46,15 +46,15 @@ namespace CameraPlus.HarmonyPatches
     {
         internal static MethodBase TargetMethod()
         {
-            PluginMetadata siraUtil = PluginManager.GetPluginFromId("SiraUtil");
-            if (siraUtil != null)
-            {
-                return siraUtil.Assembly.GetType("SiraUtil.Tools.FPFC.FPFCToggle").GetMethod("DisableFPFC", BindingFlags.Instance | BindingFlags.NonPublic);
-            }
-            else return null;
+            return PluginManager.GetPluginFromId("SiraUtil")?.Assembly?
+                .GetType("SiraUtil.Tools.FPFC.CameraController")?
+                .GetMethod("Deactivate", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                    null, Type.EmptyTypes, null);
         }
+
         internal static void Postfix()
         {
+            if (!Plugin.cameraController) return;
             Plugin.cameraController.isFPFC = false;
 #if DEBUG
             Plugin.Log.Notice("SiraUtil FPFC Toggle False");

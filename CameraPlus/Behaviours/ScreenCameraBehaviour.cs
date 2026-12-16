@@ -1,10 +1,12 @@
-﻿using CameraPlus.Utilities;
+using CameraPlus.Utilities;
 using System.Collections.Generic;
 using System.Linq;
 using CameraPlus.Configuration;
 using Klak.Spout;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace CameraPlus.Behaviours
 {
@@ -15,22 +17,21 @@ namespace CameraPlus.Behaviours
     public class ScreenCameraBehaviour : MonoBehaviour
     {
         private Camera _cam;
+        private CommandBuffer _commands;
+        private bool _logDesktop = true;
+        private MaterialPropertyBlock _properties;
         private List<CameraPlusBehaviour> _cameras;
-        private RenderTexture _renderTexture;
-        private RenderTexture _backgroundTexture;
         private RenderTexture _spoutTexture;
         
         private Material _dofMaterial = null;
-        private Material _wipeMaterial = null;
+        private Material _compositeMaterial = null;
         private Material _outlineMaterial = null;
         private Material _glitchMaterial = null;
         private Material _dotMateial = null;
 
-        private Rect _screenRect;
-
         public SpoutReceiver ScreenSpoutReceiver;
         private Vector2 _spoutScreenOffset;
-        private Material _spoutMaterial = new Material(Plugin.cameraController.Shaders["BeatSaber/Unlit/Transparent"]);
+        private Material _spoutMaterial;
         public void SetLayer(int layer)
         {
             _cam.depth = layer;
@@ -41,6 +42,7 @@ namespace CameraPlus.Behaviours
             if (_cameras.Find(c => c._cam.name == cameraPlus._cam.name) == null && cameraPlus.gameObject.activeInHierarchy == transform)
             {
                 _cameras.Add(cameraPlus);
+                _logDesktop = true;
                 _cameras = _cameras.OrderBy(c => c.Config.layer).ToList();
             }
         }
@@ -69,27 +71,19 @@ namespace CameraPlus.Behaviours
             Plugin.Log.Notice("Created new screen camera behaviour component!");
 #endif
             _cam = gameObject.AddComponent<Camera>();
-            _cam.clearFlags = CameraClearFlags.Nothing;
             _cam.cullingMask = 0;
-            _cam.stereoTargetEye = StereoTargetEyeMask.None;
-            _cam.depth = -1000;
+            _cam.depth = 1000;
+            _compositeMaterial = new Material(Plugin.cameraController.Shaders["Hidden/CameraPlus/DesktopComposite"]);
+            _commands = new CommandBuffer { name = "CameraPlus desktop" };
+            _properties = new MaterialPropertyBlock();
+            var data = gameObject.AddComponent<UniversalAdditionalCameraData>();
+            data.allowXRRendering = false;
+            data.renderPostProcessing = false;
+            _cam.clearFlags = CameraClearFlags.SolidColor;
+            _cam.backgroundColor = Color.black;
 
             _cameras = new List<CameraPlusBehaviour>();
 
-            _screenRect = new Rect(0, 0, Screen.width, Screen.height);
-            _renderTexture = new RenderTexture(Screen.width, Screen.height, 24)
-            {
-                useMipMap = false,
-                anisoLevel = 1,
-                useDynamicScale = false
-            };
-            _backgroundTexture = new RenderTexture(Screen.width, Screen.height, 24)
-            {
-                useMipMap = false,
-                anisoLevel = 1,
-                useDynamicScale = false
-            };
-            
             _spoutScreenOffset = Vector2.zero;
             if(PluginConfig.Instance.AvatarSpoutAutoConnect)
                 CreateSpoutScreen(PluginConfig.Instance.AvatarSpoutName);
@@ -99,7 +93,7 @@ namespace CameraPlus.Behaviours
         {
             if (!ScreenSpoutReceiver)
             {
-                _spoutMaterial = new Material(Plugin.cameraController.Shaders["BeatSaber/Unlit/Transparent"]);
+                _spoutMaterial ??= new Material(Plugin.cameraController.Shaders["Hidden/CameraPlus/DesktopComposite"]);
                 var spoutResources = SpoutResources.CreateInstance<SpoutResources>();
                 spoutResources.blitShader = Plugin.cameraController.Shaders["Hidden/Klak/Spout/Blit"];
                 
@@ -119,27 +113,70 @@ namespace CameraPlus.Behaviours
             ScreenSpoutReceiver = null;
         }
 
-        private void OnRenderImage(RenderTexture src, RenderTexture dest)
+        private void OnEnable() => RenderPipelineManager.endCameraRendering += OnCameraRendered;
+        private void OnDisable() => RenderPipelineManager.endCameraRendering -= OnCameraRendered;
+
+        private void OnDestroy()
         {
-            if (_renderTexture == null) return;
+            Destroy(_dofMaterial);
+            Destroy(_glitchMaterial);
+            Destroy(_outlineMaterial);
+            Destroy(_dotMateial);
+            _commands?.Release();
+            Destroy(_compositeMaterial);
+            Destroy(_spoutMaterial);
+            Destroy(_spoutTexture);
+        }
 
-            _cam.pixelRect = _screenRect;
-            Graphics.Blit(_backgroundTexture, dest);
+        private void OnCameraRendered(ScriptableRenderContext context, Camera camera)
+        {
+            if (camera != _cam) return;
 
+            var previous = RenderTexture.active;
+            try
+            {
+                _commands.Clear();
+                _commands.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+                Composite();
+                _commands.SetViewport(new Rect(0, 0, Screen.width, Screen.height));
+                RenderTexture.active = null;
+                Graphics.ExecuteCommandBuffer(_commands);
+                if (_logDesktop && _cameras.Count > 0)
+                {
+                    _logDesktop = false;
+                    foreach (var c in _cameras)
+                    {
+                        if (!c || !c._camRenderTexture) continue;
+                        var rt = c._camRenderTexture;
+                        Plugin.Log.Notice($"Desktop {Screen.width}x{Screen.height}: {c._cam.name} RT={rt.width}x{rt.height} ready={rt.IsCreated()} viewport={c.ScreenRect} visible={c.renderScreen}");
+                    }
+                }
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+            }
+        }
+
+        private void Composite()
+        {
             foreach (CameraPlusBehaviour c in _cameras)
             {
-                if (c.renderScreen)
+                if (c && c.renderScreen && c._camRenderTexture && c._camRenderTexture.IsCreated())
                 {
-                    _cam.pixelRect = c.ScreenRect;
-
-                    if (c.effectElements.enableDOF) PostEffect.DepthOfField(c, c._camRenderTexture, _dofMaterial);
-                    if (c.effectElements.enableGlitch) PostEffect.Glitch(c, c._camRenderTexture, _glitchMaterial);
-                    if (c.effectElements.enableOutline) PostEffect.Outline(c, c._camRenderTexture, _outlineMaterial);
-                    if (c.effectElements.enableDot) PostEffect.Dot(c, c._camRenderTexture, _dotMateial);
-                    if (c.effectElements.wipeProgress > 0)
-                        PostEffect.Wipe(c, c._camRenderTexture, dest, _wipeMaterial);
-                    else
-                        Graphics.Blit(c._camRenderTexture, dest);
+                    if (c.effectElements.enableDOF) PostEffect.DepthOfField(c, c._camRenderTexture, _dofMaterial ??= new Material(Plugin.cameraController.Shaders["Effect/DepthOfFieldGauss"]));
+                    if (c.effectElements.enableGlitch) PostEffect.Glitch(c, c._camRenderTexture, _glitchMaterial ??= new Material(Plugin.cameraController.Shaders["Effect/Glitch"]));
+                    if (c.effectElements.enableOutline) PostEffect.Outline(c, c._camRenderTexture, _outlineMaterial ??= new Material(Plugin.cameraController.Shaders["Effect/Outline"]));
+                    if (c.effectElements.enableDot) PostEffect.Dot(c, c._camRenderTexture, _dotMateial ??= new Material(Plugin.cameraController.Shaders["Effect/DotEffect"]));
+                    var rect = c.ScreenRect;
+                    if (rect.width <= 0 || rect.height <= 0) continue;
+                    _properties.Clear();
+                    _properties.SetTexture("_MainTex", c._camRenderTexture);
+                    _properties.SetFloat("_Aspect", rect.width / rect.height);
+                    _properties.SetFloat("_Wipe", PostEffect.ConfigureWipe(c, _properties));
+                    _commands.SetViewport(rect);
+                    _commands.DrawProcedural(Matrix4x4.identity, _compositeMaterial, 0,
+                        MeshTopology.Triangles, 3, 1, _properties);
                 }
             }
 
@@ -148,15 +185,15 @@ namespace CameraPlus.Behaviours
                 if ((SceneManager.GetActiveScene().name == "MainMenu" && PluginConfig.Instance.AvatarSpoutInMenu) ||
                     (SceneManager.GetActiveScene().name == "GameCore" && PluginConfig.Instance.AvatarSpoutInGame))
                 {
-                    _cam.pixelRect = _screenRect;
-
                     _spoutMaterial.SetFloat("_Threshold", PluginConfig.Instance.SpoutCameraAlpha);
                     _spoutScreenOffset.x = Mathf.Clamp(-PluginConfig.Instance.AvatarSpoutPositionOffsetX / Screen.width, -1f, 1f);
                     _spoutScreenOffset.y = Mathf.Clamp(PluginConfig.Instance.AvatarSpoutPositionOffsetY / Screen.height,  -1f, 1f);
 
                     _spoutMaterial.SetVector("_Offset", _spoutScreenOffset);
 
-                    Graphics.Blit(_spoutTexture, dest, _spoutMaterial);
+                    _spoutMaterial.mainTexture = _spoutTexture;
+                    _commands.SetViewport(new Rect(0, 0, Screen.width, Screen.height));
+                    _commands.DrawProcedural(Matrix4x4.identity, _spoutMaterial, 1, MeshTopology.Triangles, 3);
                 }
             }
         }

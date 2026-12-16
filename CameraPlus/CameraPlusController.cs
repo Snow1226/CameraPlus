@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Collections;
 using System.Collections.Generic;
@@ -7,6 +7,7 @@ using IPA.Utilities;
 using IPA.Loader;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.Rendering;
 using UnityEngine.Events;
 using System.IO;
 using System.Reflection;
@@ -45,9 +46,6 @@ namespace CameraPlus
 
         internal ExternalSender externalSender = null;
 
-        private WebCamTexture _webCamTexture = null;
-        internal WebCamDevice[] webCamDevices;
-        private WebCamCalibrator _webCamCal;
 
         internal UI.ContextMenu _contextMenu = null;
         protected bool _contextMenuOpen = false;
@@ -96,8 +94,6 @@ namespace CameraPlus
             OnFPFCToggleEvent.AddListener(OnFPFCToglleEvent);
 
             _vmcAvatar = PluginManager.GetPluginFromId("VMCAvatar");
-            _webCamTexture = new WebCamTexture();
-            webCamDevices = WebCamTexture.devices;
 
             usedPort = new List<int>();
         }
@@ -150,6 +146,56 @@ namespace CameraPlus
             }
         }
 
+        private static readonly int VrCameraFlag = Shader.PropertyToID("_CameraPlusIsVRCamera");
+
+        private readonly HashSet<int> _reportedBloomCameras = new HashSet<int>();
+
+        private void OnEnable()
+        {
+            RenderPipelineManager.beginContextRendering += RestoreWallVisibility;
+            RenderPipelineManager.beginCameraRendering += SetPreviewCameraFlag;
+            RenderPipelineManager.endCameraRendering += ReportBloom;
+        }
+
+        private void OnDisable()
+        {
+            RenderPipelineManager.beginContextRendering -= RestoreWallVisibility;
+            RenderPipelineManager.beginCameraRendering -= SetPreviewCameraFlag;
+            RenderPipelineManager.endCameraRendering -= ReportBloom;
+            _reportedBloomCameras.Clear();
+        }
+
+        private static void RestoreWallVisibility(ScriptableRenderContext context, List<Camera> cameras)
+        {
+            TransparentWallsPatch.RestorePreviousCamera();
+        }
+
+        private void ReportBloom(ScriptableRenderContext context, Camera camera)
+        {
+            if (!camera || !_reportedBloomCameras.Add(camera.GetInstanceID())) return;
+            var bloom = camera.GetComponent<BloomPrePass>();
+            if (!bloom) return;
+            var effect = camera.GetComponent<MainEffectController>();
+            var texture = Shader.GetGlobalTexture(BloomPrePassRendererSO.bloomPrePassTextureID);
+            var size = texture ? $"{texture.width}x{texture.height}" : "not bound";
+            Plugin.Log.Notice($"Bloom after {camera.name}: stereo={camera.stereoEnabled}, enabled={bloom.isActiveAndEnabled}, renderer={bloom.passRenderer?.GetInstanceID()}, effect={effect?.container?.mainEffect?.GetType().Name}, global texture={size}");
+        }
+
+        private static void SetPreviewCameraFlag(ScriptableRenderContext context, Camera camera)
+        {
+            // Record both values so that a desktop camera never inherits the preceding XR view.
+            var cmd = CommandBufferPool.Get("CameraPlus preview visibility");
+            try
+            {
+                cmd.SetGlobalFloat(VrCameraFlag, camera && camera.stereoEnabled ? 1f : 0f);
+                context.ExecuteCommandBuffer(cmd);
+            }
+            finally
+            {
+                CommandBufferPool.Release(cmd);
+            }
+        }
+
         private void ShaderLoad()
         {
             AssetBundle assetBundle = AssetBundle.LoadFromStream(Assembly.GetExecutingAssembly().GetManifestResourceStream("CameraPlus.Resources.Shader.customshader"));
@@ -170,6 +216,7 @@ namespace CameraPlus
 
         private void OnDestroy()
         {
+            TransparentWallsPatch.Clear();
             MultiplayerSession.Close();
             SceneManager.activeSceneChanged -= this.OnActiveSceneChanged;
             Plugin.Log?.Debug($"{name}: OnDestroy()");
@@ -178,6 +225,7 @@ namespace CameraPlus
 
         public void OnActiveSceneChanged(Scene from, Scene to)
         {
+            if (from.name == "GameCore") TransparentWallsPatch.Clear();
             if (Initialized || (!Initialized && (to.name == "MainMenu")))
                 StartCoroutine(DelayedActiveSceneChanged(from, to));
 #if DEBUG
@@ -189,6 +237,7 @@ namespace CameraPlus
         {
             bool isLevelEditor = false;
             yield return waitMainCamera();
+            _reportedBloomCameras.Clear();
 
             if (PluginConfig.Instance.ProfileSceneChange)
             {
@@ -259,38 +308,6 @@ namespace CameraPlus
         internal void SetBackScreenLayer(int layer)
         {
             ScreenCamera.SetLayer(layer);
-        }
-
-        internal string[] WebCameraList()
-        {
-            string[] webcamera = new string[] { };
-            List<string> list = new List<string>();
-            if (_webCamTexture)
-            {
-                for (int i = 0; i < webCamDevices.Length; i++)
-                    list.Add(webCamDevices[i].name);
-                webcamera = list.ToArray();
-            }
-            return webcamera;
-        }
-
-        internal void WebCameraCalibration(CameraPlusBehaviour camplus)
-        {
-            _webCamCal = new GameObject("WebCamCalScreen").AddComponent<WebCamCalibrator>();
-            _webCamCal.transform.SetParent(this.transform);
-            _webCamCal.Init();
-            _webCamCal.AddCalibrationScreen(camplus, Camera.main);
-        }
-        internal bool inProgressCalibration()
-        {
-            if (_webCamCal)
-                return true;
-            return false;
-        }
-        internal void DestroyCalScreen()
-        {
-            if (_webCamCal)
-                Destroy(_webCamCal.gameObject);
         }
 
         internal void RemoveProfile(string profile)

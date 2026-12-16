@@ -33,20 +33,6 @@ namespace CameraPlus.Behaviours
 			}
 		}
 
-		private void OnWillRenderObject()
-		{
-            if (Camera.current.stereoEnabled)
-            {
-                _previewMaterial.SetFloat("_IsMultiRenderVRCamera", 1);
-                _cubeMaterial.SetFloat("_IsMultiRenderVRCamera", 1);
-            }
-            else
-            {
-                _previewMaterial.SetFloat("_IsMultiRenderVRCamera", 0);
-                _cubeMaterial.SetFloat("_IsMultiRenderVRCamera", 0);
-            }
-		}
-
 		public void Awake()
 		{
 			DontDestroyOnLoad(gameObject);

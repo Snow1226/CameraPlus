@@ -1,0 +1,11 @@
+﻿<Solution>
+  <Project Path="UnityMCP.Editor.csproj" />
+  <Project Path="UnityMCP.Editor.Tests.csproj" />
+  <Project Path="Assembly-CSharp-Editor.csproj" />
+  <Project Path="UnityMCP.Editor.Timeline.Tests.csproj" />
+  <Project Path="UnityMCP.Editor.Timeline.csproj" />
+  <Project Path="UnityMCP.Editor.Ugui.csproj" />
+  <Project Path="UnityMCP.Editor.Ugui.Tests.csproj" />
+  <Project Path="Assembly-CSharp.csproj" />
+  <Project Path="UnityMCP.Editor.TestRunner.csproj" />
+</Solution>

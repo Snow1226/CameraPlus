@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using CameraPlus.Behaviours;
 using CameraPlus.Utilities;
 
@@ -38,7 +38,7 @@ namespace CameraPlus.Utilities
             material.SetFloat(ShaderPropertyID.Frequency, cameraPlus.effectElements.glitchFrequency);
             material.SetFloat(ShaderPropertyID.GlitchScale, cameraPlus.effectElements.glitchScale);
 
-            Graphics.Blit(renderTexture, renderTexture, material);
+            ApplyEffect(renderTexture, material);
         }
         public static void Outline(CameraPlusBehaviour cameraPlus, RenderTexture renderTexture, Material material)
         {
@@ -51,19 +51,32 @@ namespace CameraPlus.Utilities
             material.SetColor(ShaderPropertyID.EdgeColor, cameraPlus.effectElements.outlineColor);
             material.SetColor(ShaderPropertyID.BackgroundColor, cameraPlus.effectElements.outlineBGColor);
 
-            Graphics.Blit(renderTexture, renderTexture, material);
+            ApplyEffect(renderTexture, material);
         }
-        public static void Wipe(CameraPlusBehaviour cameraPlus, RenderTexture srcRenderTexture, RenderTexture destRenderTexture, Material material)
+
+        internal static int ConfigureWipe(CameraPlusBehaviour cameraPlus, MaterialPropertyBlock material)
         {
-            if (cameraPlus == null) return;
-            if (material == null) material = new Material(Plugin.cameraController.Shaders["Effect/Wipe"]);
             material.SetFloat(ShaderPropertyID.Progress, cameraPlus.effectElements.wipeProgress);
             material.SetVector(ShaderPropertyID.Center, cameraPlus.effectElements.wipeCircleCenter);
-            Graphics.Blit(srcRenderTexture, destRenderTexture, material,
-                cameraPlus.effectElements.wipeType == "Circle" ? 0 :
+            return cameraPlus.effectElements.wipeType == "Circle" ? 0 :
                 cameraPlus.effectElements.wipeType == "Left" ? 1 :
                 cameraPlus.effectElements.wipeType == "Right" ? 2 :
-                cameraPlus.effectElements.wipeType == "Top" ? 3 : 4);
+                cameraPlus.effectElements.wipeType == "Top" ? 3 : 4;
+        }
+
+        // Sampling the active render target is undefined on some graphics backends.
+        private static void ApplyEffect(RenderTexture target, Material material)
+        {
+            var temp = RenderTexture.GetTemporary(target.width, target.height, 0, target.format);
+            try
+            {
+                Graphics.Blit(target, temp, material);
+                Graphics.Blit(temp, target);
+            }
+            finally
+            {
+                RenderTexture.ReleaseTemporary(temp);
+            }
         }
 
         public static void Dot(CameraPlusBehaviour cameraPlus, RenderTexture renderTexture, Material material)
@@ -75,7 +88,7 @@ namespace CameraPlus.Utilities
 
             material.SetFloat(ShaderPropertyID.PixelSize, cameraPlus.effectElements.pixelSize);
 
-            Graphics.Blit(renderTexture, renderTexture, material);
+            ApplyEffect(renderTexture, material);
         }
 
     }

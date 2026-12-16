@@ -8,7 +8,6 @@
         internal const int Notes = 8;
         internal const int NotesDebriLayer = 9;
         internal const int AlwaysVisible = 10;
-        internal const int Obstracle = 11;
         internal const int Saber = 12;
         internal const int CutEffectParticles = 16;
         internal const int CustomNoteLayer = 24;

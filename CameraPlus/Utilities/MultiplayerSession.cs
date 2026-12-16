@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using CameraPlus.HarmonyPatches;
@@ -8,30 +8,12 @@ namespace CameraPlus.Utilities
 {
     internal static class MultiplayerSession
     {
-    #if v1_40_8
-        internal static MultiplayerSessionManager MultiplayManager { get; private set; }
-    #else
         internal static BeatSaberConnectedPlayerManager MultiplayManager { get; private set; }
-    #endif
 
         internal static List<IConnectedPlayer> ConnectedPlayers;
         internal static bool ConnectedMultiplay;
         internal static List<Transform> LobbyAvatarPlaceList;
 
-#if v1_40_8
-        internal static void Init(MultiplayerSessionManager sessionManager)
-        {
-            ConnectedPlayers = new List<IConnectedPlayer>();
-            LobbyAvatarPlaceList = new List<Transform>();
-            ConnectedMultiplay = false;
-            MultiplayManager = sessionManager;
-
-            MultiplayManager.connectedEvent += OnSessionConnected;
-            MultiplayManager.disconnectedEvent += OnSessionDisconnected;
-            MultiplayManager.playerConnectedEvent += OnSessionPlayerConnected;
-            MultiplayManager.playerDisconnectedEvent += OnSessionPlayerDisconnected;
-        }
-#else
         internal static void Init(BeatSaberConnectedPlayerManager playerManager)
         {
             ConnectedPlayers = new List<IConnectedPlayer>();
@@ -44,7 +26,6 @@ namespace CameraPlus.Utilities
             MultiplayManager.playerConnectedEvent += OnSessionPlayerConnected;
             MultiplayManager.playerDisconnectedEvent += OnSessionPlayerDisconnected;
         }
-#endif
         internal static void Close()
         {
             ConnectedMultiplay = false;

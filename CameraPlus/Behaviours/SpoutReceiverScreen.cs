@@ -1,31 +1,27 @@
-﻿using CameraPlus.Utilities;
 using System;
-using System.Collections;
-using System.Collections.Generic;
 using System.IO.MemoryMappedFiles;
-using System.Linq;
 using System.Text;
-using System.Threading.Tasks;
 using CameraPlus.Configuration;
-using Newtonsoft.Json;
-using UnityEngine.UI;
-using UnityEngine;
 using Klak.Spout;
+using Newtonsoft.Json;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.UI;
 
 namespace CameraPlus.Behaviours
 {
+    [DefaultExecutionOrder(1000)]
     internal class SpoutReceiverScreen : MonoBehaviour
     {
         private const int MemoryMappedCapacity = 4096;
 
-        //internal RawImage rawImage;
-        internal Canvas spoutCanvas = null;
-        private RectTransform _rect;
-        private Material _rawMaterial = new Material(Plugin.cameraController.Shaders["BeatSaber/Unlit/Transparent"]);
-
+        private Canvas _canvas;
+        private RawImage _mask;
+        private RawImage _image;
+        private RenderTexture _lastSource;
         private CameraPlusBehaviour _parentBhaviour;
         private SpoutReceiver _spoutReceiver;
-        private RenderTexture _renderTexture;
+
         private MemoryMappedFile _memoryMappedFile;
         private MemoryMappedViewAccessor _memoryMappedViewAccessor;
         private string _memoryMappedFileName;
@@ -33,15 +29,6 @@ namespace CameraPlus.Behaviours
         private SpoutResources _spoutResources;
         
         private bool _spoutCameraEnabled;
-        
-        private void Update()
-        {
-            if (spoutCanvas && Camera.main != null)
-            {
-                ChangeMaterialTransparent(PluginConfig.Instance.SpoutCameraAlpha);
-                spoutCanvas.planeDistance = Vector3.Distance(spoutCanvas.worldCamera.transform.position, Camera.main.transform.position);
-            }
-        }
 
         private void OnEnable()
         {
@@ -57,6 +44,9 @@ namespace CameraPlus.Behaviours
         
         private void OnDestroy()
         {
+            if (_mask) Destroy(_mask.material);
+            if (_image) Destroy(_image.material);
+            Destroy(_spoutResources);
             _memoryMappedViewAccessor?.Dispose();
             _memoryMappedViewAccessor = null;
 
@@ -72,62 +62,68 @@ namespace CameraPlus.Behaviours
             _spoutResources = SpoutResources.CreateInstance<SpoutResources>();
             _spoutResources.blitShader = Plugin.cameraController.Shaders["Hidden/Klak/Spout/Blit"];
 
-            spoutCanvas = new GameObject("SpoutCanvas").gameObject.AddComponent<Canvas>();
-            spoutCanvas.transform.SetParent(this.transform);
-            spoutCanvas.renderMode = RenderMode.ScreenSpaceCamera;
-            spoutCanvas.worldCamera = parentBhaviour._cam;
-            parentBhaviour._cam.depthTextureMode |= DepthTextureMode.Depth;
+            _canvas = new GameObject("SpoutCanvas", typeof(Canvas)).GetComponent<Canvas>();
+            _canvas.transform.SetParent(transform, false);
+            _canvas.renderMode = RenderMode.ScreenSpaceCamera;
+            _canvas.worldCamera = parentBhaviour._cam;
+            _canvas.enabled = false;
 
-            spoutCanvas.gameObject.layer = Layer.OnlyInThirdPerson;
-
-            spoutCanvas.planeDistance = 1;
-
-            CanvasScaler canvasScaler = spoutCanvas.gameObject.AddComponent<CanvasScaler>();
-            canvasScaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            canvasScaler.referenceResolution = new Vector2(parentBhaviour.Config.screenWidth, parentBhaviour.Config.screenHeight);
-            canvasScaler.matchWidthOrHeight = 1;
-
-            RawImage raw = new GameObject("RawImage").AddComponent<RawImage>();
-            raw.transform.SetParent(spoutCanvas.transform);
-            raw.transform.localPosition = Vector3.zero;
-            raw.transform.localEulerAngles = Vector3.zero;
-
-            _rawMaterial.SetFloat("_Threshold", 1f);
-            raw.material = _rawMaterial;
-
-            _rect = raw.GetComponent<RectTransform>();
-            _rect.anchorMin = new Vector2(0.5f, 0.5f);
-            _rect.anchorMax = new Vector2(0.5f, 0.5f);
-            _rect.pivot = new Vector2(0.5f, 0.5f);
-            _rect.localScale = new Vector3(1f, 1f, 1);
-            _rect.anchoredPosition = new Vector2(0, 0);
-            _rect.sizeDelta = new Vector2(Screen.width, Screen.height);
-            _rect.localPosition = new Vector3(0, 0, 0);
-
-            ChangeSpoutRectScale(parentBhaviour.Config.screenHeight);
-
-            _spoutReceiver = this.gameObject.AddComponent<SpoutReceiver>();
-
+            // Keep the depth/alpha mask separate from the RGB pass so soft edges still blend.
+            _mask = CreateLayer("Spout depth and alpha");
+            _mask.material.SetFloat("_ClearAlpha", 1);
+            _mask.material.SetInt("_WriteMask", (int)ColorWriteMask.Alpha);
+            _mask.material.SetInt("_WriteDepth", 1);
+            _mask.material.SetInt("_SrcBlend", (int)BlendMode.One);
+            _mask.material.SetInt("_DstBlend", (int)BlendMode.Zero);
+            _image = CreateLayer("Spout color");
+            _spoutReceiver = gameObject.AddComponent<SpoutReceiver>();
             _spoutReceiver.SetResources(_spoutResources);
-
+            // Klak owns this buffer and resizes it when the sender changes resolution.
             _spoutReceiver.sourceName = spoutName;
-            _renderTexture = new RenderTexture(Screen.width, Screen.height, 0, RenderTextureFormat.ARGB32);
-
-            _spoutReceiver.targetTexture = _renderTexture;
-            _spoutReceiver.targetMaterialProperty = "_MainTex";
-            raw.texture = _renderTexture;
+            WriteMemoryMappedData();
+            Plugin.Log.Notice($"Spout: waiting for {spoutName} on {parentBhaviour._cam.name}");
         }
 
-        internal void ChangeMaterialTransparent(float alpha)
+        private RawImage CreateLayer(string name)
         {
-            if (_rawMaterial != null)
-                _rawMaterial.SetFloat("_Threshold", alpha);
+            var image = new GameObject(name, typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
+            var rect = image.rectTransform;
+            rect.SetParent(_canvas.transform, false);
+            rect.anchorMin = new Vector2(0.5f, 0);
+            rect.anchorMax = new Vector2(0.5f, 1);
+            rect.sizeDelta = Vector2.zero;
+            rect.anchoredPosition = Vector2.zero;
+            image.raycastTarget = false;
+            image.material = new Material(Plugin.cameraController.Shaders["BeatSaber/Unlit/Transparent"]);
+            image.gameObject.AddComponent<AspectRatioFitter>().aspectMode = AspectRatioFitter.AspectMode.HeightControlsWidth;
+            return image;
         }
 
-        internal void ChangeSpoutRectScale(int screenHeight)
+        private void LateUpdate()
         {
-            float scl = Convert.ToSingle(screenHeight) / Convert.ToSingle(Screen.height);
-            _rect.localScale = new Vector3(scl, scl, 1);
+            if (!_canvas || !_spoutReceiver || !_parentBhaviour) return;
+            var camera = _parentBhaviour._cam;
+            var source = _spoutReceiver.receivedTexture;
+            _canvas.enabled = camera && source && source.IsCreated();
+            if (!_canvas.enabled) return;
+
+            if (_lastSource != source)
+            {
+                _lastSource = source;
+                _mask.texture = _image.texture = source;
+                float aspect = (float)source.width / source.height;
+                _mask.GetComponent<AspectRatioFitter>().aspectRatio = aspect;
+                _image.GetComponent<AspectRatioFitter>().aspectRatio = aspect;
+                Plugin.Log.Notice($"Spout: {_spoutReceiver.sourceName} {source.width}x{source.height} -> {camera.name}");
+            }
+
+            // ScreenSpaceCamera aligns the plane with the camera and fits its height to the frustum.
+            var hmd = Camera.main;
+            float distance = hmd ? Vector3.Distance(camera.transform.position, hmd.transform.position) : 1f;
+            _canvas.planeDistance = Mathf.Clamp(distance, camera.nearClipPlane + 0.001f, camera.farClipPlane - 0.001f);
+            float threshold = PluginConfig.Instance.SpoutCameraAlpha;
+            _mask.material.SetFloat("_Threshold", threshold);
+            _image.material.SetFloat("_Threshold", threshold);
         }
 
         public void WriteMemoryMappedData()

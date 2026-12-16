@@ -58,13 +58,12 @@ namespace CameraPlus.UI
                 CustomUtils.LoadTextureFromResources("CameraPlus.Resources.ScreenBottomRightDock.png"),
                 CustomUtils.LoadTextureFromResources("CameraPlus.Resources.ScreenRightDock.png")
             };
-            MouseCursorTexture = new Texture2D[5]
+            MouseCursorTexture = new Texture2D[4]
             {
                 CustomUtils.LoadTextureFromResources("CameraPlus.Resources.Resize_Horiz.png"),
                 CustomUtils.LoadTextureFromResources("CameraPlus.Resources.Resize_Vert.png"),
                 CustomUtils.LoadTextureFromResources("CameraPlus.Resources.Resize_DiagRight.png"),
-                CustomUtils.LoadTextureFromResources("CameraPlus.Resources.Resize_DiagLeft.png"),
-                CustomUtils.LoadTextureFromResources("CameraPlus.Resources.ColorPick.png")
+                CustomUtils.LoadTextureFromResources("CameraPlus.Resources.Resize_DiagLeft.png")
             };
             CustomStyle = new GUIStyle[7]
             {

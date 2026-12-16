@@ -330,14 +330,10 @@ ASALocalRun/
 .mfractor/
 /CameraPlus/packages.config
 
-/UnityProject/Temp
-/UnityProject/AssetBundles
-/UnityProject/AssetBundles/StandaloneWindows
-/UnityProject/Library/
-/UnityProject/UserSettings/
-/EffectUnityProject/Temp
-/EffectUnityProject/Assets/AssetBundles/
-/EffectUnityProject/Library/
-/EffectUnityProject/UserSettings/
+/URPProject/Temp
+/URPProject/AssetBundles
+/URPProject/AssetBundles/StandaloneWindows
+/URPProject/Library/
+/URPProject/UserSettings/
 
 sync.ffs_db
