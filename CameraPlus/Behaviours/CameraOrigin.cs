@@ -16,18 +16,14 @@ namespace CameraPlus.Behaviours
         private Vector3 _multiOffsetPosition;
         private Quaternion _multiOffsetRotation = Quaternion.identity;
 
-        protected virtual void LateUpdate()
+        internal void UpdatePose()
         {
-            if (_cameraPlus.Config.cameraExtensions.followNoodlePlayerTrack && Plugin.cameraController.origin)
+            var origin = Plugin.cameraController.origin;
+            if (_cameraPlus.Config.cameraExtensions.followNoodlePlayerTrack && origin)
             {
-                transform.position = Plugin.cameraController.origin.position;
-                transform.rotation = Plugin.cameraController.origin.rotation * Quaternion.Inverse(RoomAdjustPatch.rotation);
-
-                _cameraPlus._originOffset.transform.localPosition = Vector3.zero - RoomAdjustPatch.position;
-                _cameraPlus._originOffset.transform.localRotation = Quaternion.identity;
-
-                _position = _cameraPlus._originOffset.transform.position;
-                _rotation = _cameraPlus._originOffset.transform.rotation;
+                // Remove the room adjustment before applying camera-local offsets.
+                _rotation = origin.rotation * Quaternion.Inverse(RoomAdjustPatch.rotation);
+                _position = origin.position - _rotation * RoomAdjustPatch.position;
             }
             else
             {
@@ -38,8 +34,7 @@ namespace CameraPlus.Behaviours
             HandleMultiPlayerLobby();
             HandleMultiPlayerGame();
 
-            transform.localPosition = _position + _multiOffsetPosition;
-            transform.localRotation = _rotation * _multiOffsetRotation;
+            transform.SetPositionAndRotation(_position + _multiOffsetPosition, _rotation * _multiOffsetRotation);
 
             if (_cameraPlus.Config.cameraExtensions.follow360map)
             {
@@ -48,6 +43,34 @@ namespace CameraPlus.Behaviours
                 transform.localRotation *= Quaternion.AngleAxis(_yAngle, transform.up);
             }
 
+        }
+
+        internal void GetVmcPose(Transform camera, out Vector3 position, out Quaternion rotation)
+        {
+            var origin = Plugin.cameraController.origin;
+            var extensions = _cameraPlus.Config.cameraExtensions;
+            if (origin && extensions.followNoodlePlayerTrack && !extensions.follow360map &&
+                _multiOffsetPosition.Equals(Vector3.zero) && _multiOffsetRotation.Equals(Quaternion.identity) &&
+                origin.lossyScale == Vector3.one && transform.lossyScale == Vector3.one)
+            {
+                // UpdatePose sets CameraOrigin = Origin * inverse(RoomAdjust).
+                // Cancel Origin before converting the final local TurnToHead pose.
+                var inverseRoom = Quaternion.Inverse(RoomAdjustPatch.rotation);
+                position = inverseRoom * (camera.localPosition - RoomAdjustPatch.position);
+                rotation = inverseRoom * camera.localRotation;
+            }
+            else if (origin)
+            {
+                // Preserve additional offsets and cameras that do not follow the player track.
+                position = origin.InverseTransformPoint(camera.position);
+                rotation = Quaternion.Inverse(origin.rotation) * camera.rotation;
+            }
+            else
+            {
+                var inverseRoom = Quaternion.Inverse(RoomAdjustPatch.rotation);
+                position = inverseRoom * (camera.position - RoomAdjustPatch.position);
+                rotation = inverseRoom * camera.rotation;
+            }
         }
 
         private void HandleMultiPlayerLobby()

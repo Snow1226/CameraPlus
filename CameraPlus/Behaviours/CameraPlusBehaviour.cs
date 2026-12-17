@@ -17,7 +17,7 @@ using Klak.Spout;
 
 namespace CameraPlus.Behaviours
 {
-    // CameraOrigin updates the parent pose in LateUpdate at the default order.
+    // Sample the player origin after default-order tracking updates.
     [DefaultExecutionOrder(100)]
     public class CameraPlusBehaviour : MonoBehaviour
     {
@@ -58,7 +58,6 @@ namespace CameraPlus.Behaviours
         internal CameraPreviewQuad _quad;
         internal RenderTexture _camRenderTexture;
         internal CameraOrigin _cameraOrigin;
-        internal GameObject _originOffset;
         protected Camera _mainCamera = null;
         protected CameraMovement _cameraMovement = null;
 
@@ -89,7 +88,7 @@ namespace CameraPlus.Behaviours
         internal bool mouseMoveCamera = false;
         internal bool mouseMoveCameraSave = false;
         internal bool scriptEditMode = false;
-        private Quaternion? _lastHeadRotation;
+        private Quaternion? _lastHeadLocalRotation;
         internal bool turnToHead = false;
         internal Vector3 turnToHeadOffset = Vector3.zero;
         internal bool turnToHeadHorizontal = false;
@@ -116,9 +115,6 @@ namespace CameraPlus.Behaviours
             _cameraOrigin = new GameObject("CameraPlusOrigin").AddComponent<CameraOrigin>();
             _cameraOrigin.transform.SetParent(transform);
             _cameraOrigin._cameraPlus = this;
-
-            _originOffset = new GameObject("OriginOffset");
-            _originOffset.transform.SetParent(_cameraOrigin.transform);
 
             var c = CameraUtilities.GetMainCamera();
             if(c==null)
@@ -267,6 +263,7 @@ namespace CameraPlus.Behaviours
             if (_marionette)
                 Destroy(_marionette);
             Plugin.cameraController.externalSender.RemoveTask(this);
+            _initializeExternalSender = false;
 
             if (!string.IsNullOrWhiteSpace(Config.movementScript.movementScript) || Config.movementScript.songSpecificScript)
                 AddMovementScript();
@@ -467,34 +464,65 @@ namespace CameraPlus.Behaviours
             HandleMouseEvents();
         }
 
+        private Quaternion? HeadRotation(Vector3 direction, Vector3 localAngles)
+        {
+            if (turnToHeadHorizontal)
+            {
+                direction.y = 0f;
+                if (direction.sqrMagnitude > 1e-8f)
+                {
+                    localAngles.y = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
+                    return Quaternion.Euler(localAngles);
+                }
+            }
+            else if (direction.sqrMagnitude > 1e-8f)
+            {
+                return Quaternion.LookRotation(direction, Vector3.up);
+            }
+            return null;
+        }
+
         private void ApplyHeadRotation(Camera head, Vector3 localAngles)
         {
             var rig = _cam.transform;
             if (head)
             {
-                var direction = head.transform.position + turnToHeadOffset - rig.position;
-                if (turnToHeadHorizontal)
-                {
-                    // Preserve pitch and roll relative to CameraOrigin.
-                    var local = rig.parent.InverseTransformDirection(direction);
-                    local.y = 0f;
-                    if (local.sqrMagnitude > 1e-8f)
-                    {
-                        localAngles.y = Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg;
-                        _lastHeadRotation = rig.parent.rotation * Quaternion.Euler(localAngles);
-                    }
-                }
-                else if (direction.sqrMagnitude > 1e-8f)
-                {
-                    _lastHeadRotation = Quaternion.LookRotation(direction);
-                }
+                var target = rig.parent.InverseTransformPoint(head.transform.position) + turnToHeadOffset;
+                _lastHeadLocalRotation = HeadRotation(target - rig.localPosition, localAngles) ?? _lastHeadLocalRotation;
             }
+            rig.localRotation = _lastHeadLocalRotation ?? Quaternion.Euler(localAngles);
+        }
 
-            // Keep the world orientation even if the parent moves during tracking loss.
-            if (_lastHeadRotation.HasValue)
-                rig.rotation = _lastHeadRotation.Value;
+        private Quaternion? _lastAvatarAim;
+
+        private void SendThirdPersonPose(bool trackHead, Camera head, Vector3 localAngles)
+        {
+            if (!_initializeExternalSender && !spoutReceiverScreen) return;
+
+            // The avatar stays at the tracking origin. Never send the map's world translation.
+            var rig = _cam.transform;
+            var room = RoomAdjustPatch.rotation;
+            var inverseRoom = Quaternion.Inverse(room);
+            var position = inverseRoom * (rig.localPosition - RoomAdjustPatch.position);
+            var rotation = inverseRoom * rig.localRotation;
+            var origin = Plugin.cameraController.origin;
+            if (trackHead && origin)
+            {
+                if (head)
+                {
+                    var avatarHead = origin.InverseTransformPoint(head.transform.position);
+                    var direction = room * (avatarHead - position) + turnToHeadOffset;
+                    _lastAvatarAim = HeadRotation(direction, localAngles) ?? _lastAvatarAim;
+                }
+                rotation = inverseRoom * (_lastAvatarAim ?? Quaternion.Euler(localAngles));
+            }
             else
-                rig.localEulerAngles = localAngles;
+                _lastAvatarAim = null;
+
+            if (_initializeExternalSender)
+                Plugin.cameraController.externalSender.SendCameraPose(this, position, rotation);
+            if (spoutReceiverScreen)
+                spoutReceiverScreen.WriteMemoryMappedData(position, rotation, FOV);
         }
 
         protected virtual void LateUpdate()
@@ -505,11 +533,12 @@ namespace CameraPlus.Behaviours
                 OffsetAngle = Vector3.zero;
 
                 if (!_cam) return;
+                _cameraOrigin.UpdatePose();
                 bool trackHead = ThirdPerson && turnToHead && !Plugin.cameraController.isFPFC &&
                                  !Config.cameraExtensions.follow360map;
                 if (!trackHead)
                 {
-                    _lastHeadRotation = null;
+                    _lastHeadLocalRotation = null;
                     if (!_mainCamera) return;
                 }
 
@@ -519,19 +548,21 @@ namespace CameraPlus.Behaviours
                         if (Config.vmcProtocol.mode == VMCProtocolMode.Receiver && _marionette)
                             if (_marionette.receivedData)
                             {
-                                _lastHeadRotation = null;
+                                _lastHeadLocalRotation = null;
                                 _cam.transform.localPosition = _marionette.position;
                                 _cam.transform.localRotation = _marionette.rotate;
                                 _cam.fieldOfView = _marionette.fov > 0 ? _marionette.fov : Config.fov;
+                                SendThirdPersonPose(false, null, default);
                                 return;
                             }
                     if(_externalReciver != null)
                         if (Config.vmcProtocol.mode == VMCProtocolMode.Receiver)
                         {
-                            _lastHeadRotation = null;
+                            _lastHeadLocalRotation = null;
                             _cam.transform.localPosition = _externalReciver.position;
                             _cam.transform.localRotation = _externalReciver.rotation;
                             _cam.fieldOfView = _externalReciver.fov > 0 ? _externalReciver.fov : Config.fov;
+                            SendThirdPersonPose(false, null, default);
                             return;
                         }
                     _cam.transform.localPosition = ThirdPersonPos;
@@ -556,10 +587,10 @@ namespace CameraPlus.Behaviours
                     else
                         _cam.transform.localEulerAngles = localAngles;
 
+                    SendThirdPersonPose(trackHead, head, localAngles);
+
                     if (head && effectElements.dofAutoDistance)
                         effectElements.dofFocusDistance = (head.transform.position - _cam.transform.position).magnitude;
-                    if(spoutReceiverScreen && !_cameraMovement)
-                        spoutReceiverScreen?.WriteMemoryMappedData();
                     return;
                 }
                 var camera = _mainCamera.transform;
@@ -575,8 +606,13 @@ namespace CameraPlus.Behaviours
                         Config.cameraExtensions.rotationSmooth * Time.unscaledDeltaTime);
                     _cam.transform.rotation = rot * Quaternion.Euler(0, 0, -(rot.eulerAngles.z));
                 }
-                if(spoutReceiverScreen)
-                    spoutReceiverScreen?.WriteMemoryMappedData();
+                if (_initializeExternalSender)
+                {
+                    _cameraOrigin.GetVmcPose(_cam.transform, out var position, out var rotation);
+                    Plugin.cameraController.externalSender.SendCameraPose(this, position, rotation);
+                }
+                if (spoutReceiverScreen)
+                    spoutReceiverScreen.WriteMemoryMappedData(_cam.transform.position, _cam.transform.rotation, FOV);
             }
             catch(Exception ex)
             {

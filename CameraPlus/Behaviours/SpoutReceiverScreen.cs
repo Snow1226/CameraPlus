@@ -21,7 +21,7 @@ namespace CameraPlus.Behaviours
         //internal RawImage rawImage;
         internal Canvas spoutCanvas = null;
         private RectTransform _rect;
-        private Material _rawMaterial = new Material(Plugin.cameraController.Shaders["BeatSaber/Unlit/Transparent"]);
+        private Material _rawMaterial;
 
         private CameraPlusBehaviour _parentBhaviour;
         private SpoutReceiver _spoutReceiver;
@@ -38,7 +38,7 @@ namespace CameraPlus.Behaviours
         {
             if (spoutCanvas && Camera.main != null)
             {
-                ChangeMaterialTransparent(PluginConfig.Instance.SpoutCameraAlpha);
+                UpdateScreenMaterial(_rawMaterial);
                 spoutCanvas.planeDistance = Vector3.Distance(spoutCanvas.worldCamera.transform.position, Camera.main.transform.position);
             }
         }
@@ -46,17 +46,17 @@ namespace CameraPlus.Behaviours
         private void OnEnable()
         {
             _spoutCameraEnabled = true;
-            WriteMemoryMappedData();
         }
 
         private void OnDisable()
         {
             _spoutCameraEnabled = false;
-            WriteMemoryMappedData();
+            WriteMemoryMappedData(_lastPosition, _lastRotation, _lastFov);
         }
         
         private void OnDestroy()
         {
+            if (_rawMaterial) Destroy(_rawMaterial);
             _memoryMappedViewAccessor?.Dispose();
             _memoryMappedViewAccessor = null;
 
@@ -92,8 +92,7 @@ namespace CameraPlus.Behaviours
             raw.transform.localPosition = Vector3.zero;
             raw.transform.localEulerAngles = Vector3.zero;
 
-            _rawMaterial.SetFloat("_Threshold", 1f);
-            raw.material = _rawMaterial;
+            _rawMaterial = CreateScreenMaterial(raw);
 
             _rect = raw.GetComponent<RectTransform>();
             _rect.anchorMin = new Vector2(0.5f, 0.5f);
@@ -118,10 +117,19 @@ namespace CameraPlus.Behaviours
             raw.texture = _renderTexture;
         }
 
-        internal void ChangeMaterialTransparent(float alpha)
+        internal static Material CreateScreenMaterial(RawImage image)
         {
-            if (_rawMaterial != null)
-                _rawMaterial.SetFloat("_Threshold", alpha);
+            // Each screen owns a material. RawImage supplies its own _MainTex.
+            var material = new Material(Plugin.cameraController.Shaders["BeatSaber/Unlit/Transparent"]);
+            UpdateScreenMaterial(material);
+            image.material = material;
+            return material;
+        }
+
+        internal static void UpdateScreenMaterial(Material material)
+        {
+            if (material)
+                material.SetFloat("_Threshold", PluginConfig.Instance.SpoutCameraAlpha);
         }
 
         internal void ChangeSpoutRectScale(int screenHeight)
@@ -130,40 +138,15 @@ namespace CameraPlus.Behaviours
             _rect.localScale = new Vector3(scl, scl, 1);
         }
 
-        public void WriteMemoryMappedData()
+        private Vector3 _lastPosition;
+        private Quaternion _lastRotation = Quaternion.identity;
+        private float _lastFov;
+
+        internal void WriteMemoryMappedData(Vector3 pos, Quaternion rot, float fov)
         {
-            if (_parentBhaviour == null)
-                return;
-
-            try
-            {
-                if (_memoryMappedViewAccessor == null)
-                {
-                    _memoryMappedFile = MemoryMappedFile.CreateOrOpen(_memoryMappedFileName, MemoryMappedCapacity, MemoryMappedFileAccess.ReadWrite);
-                    _memoryMappedViewAccessor = _memoryMappedFile.CreateViewAccessor(0, MemoryMappedCapacity, MemoryMappedFileAccess.ReadWrite);
-                }
-
-                SpoutCameraData cameraData = new SpoutCameraData(_spoutCameraEnabled, _memoryMappedFileName, _parentBhaviour._cam.transform.position, _parentBhaviour._cam.transform.rotation, _parentBhaviour._cam.fieldOfView);
-                byte[] payload = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(cameraData));
-
-                if (payload.Length + sizeof(int) > MemoryMappedCapacity)
-                {
-                    Plugin.Log.Error($"Memory mapped payload too large: {payload.Length}");
-                    return;
-                }
-
-                _memoryMappedViewAccessor.Write(0, payload.Length);
-                _memoryMappedViewAccessor.WriteArray(sizeof(int), payload, 0, payload.Length);
-                _memoryMappedViewAccessor.Flush();
-            }
-            catch (Exception ex)
-            {
-                Plugin.Log.Error($"WriteMemoryMappedData failed: {ex}");
-            }
-        }
-        
-        public void WriteMemoryMappedDataMovementScript(Vector3 pos, Quaternion rot, float fov)
-        {
+            _lastPosition = pos;
+            _lastRotation = rot;
+            _lastFov = fov;
             if (_parentBhaviour == null)
                 return;
 

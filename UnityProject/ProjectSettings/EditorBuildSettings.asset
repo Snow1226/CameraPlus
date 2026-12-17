@@ -6,5 +6,5 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes: []
   m_configObjects:
-    com.unity.xr.management.loader_settings: {fileID: 11400000, guid: 9b1390c2a2f92494ba7dabf10d15e3c1, type: 2}
-    xr.sdk.mock-hmd.settings: {fileID: 11400000, guid: affdfac6a2ddfb84c84d74d3800762b3, type: 2}
+    com.unity.xr.management.loader_settings: {fileID: 11400000, guid: df4517dc5747cf34cbde1daea8c714a4, type: 2}
+    xr.sdk.mock-hmd.settings: {fileID: 11400000, guid: b3b674b7115a1c346857a49392320851, type: 2}
