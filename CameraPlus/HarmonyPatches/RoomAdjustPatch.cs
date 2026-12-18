@@ -9,7 +9,7 @@ namespace CameraPlus.HarmonyPatches
 	internal class RoomAdjustPatch
     {
 		internal static Vector3 position = new Vector3();
-		internal static Quaternion rotation = new Quaternion();
+		internal static Quaternion rotation = Quaternion.identity;
 
 		static void Postfix(MonoBehaviour __instance)
 		{

@@ -1,4 +1,4 @@
-﻿using System.Runtime.CompilerServices;
+using System.Runtime.CompilerServices;
 using IPA.Config.Stores;
 using IPA.Config.Stores.Attributes;
 
@@ -32,6 +32,10 @@ namespace CameraPlus.Configuration
         [NonNullable]
         public virtual float SpoutCameraAlpha { get; set; } = 0.99f;
         
+        [NonNullable]
+        public virtual bool HmdSpoutEnabled { get; set; } = false;
+
+        public virtual bool HmdSpoutReprojection { get; set; } = true;
         [NonNullable]
         public virtual bool AvatarSpoutAutoConnect { get; set; } = false;
         [NonNullable]

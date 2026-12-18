@@ -14,6 +14,15 @@ namespace CameraPlus.UI
 {
     public class ContextMenu : MonoBehaviour
     {
+        private static void DrawHmdSpoutToggle(int row)
+        {
+            var config = PluginConfig.Instance;
+            if (MenuUI.ToggleSwitch(0, row, "VMCSpoutHMD (Global)", config.HmdSpoutEnabled, 12, 3, 1.5f))
+                config.HmdSpoutEnabled = !config.HmdSpoutEnabled;
+            if (MenuUI.ToggleSwitch(0, row + 3, "HMD Rotation Reprojection", config.HmdSpoutReprojection, 12, 3, 1.5f))
+                config.HmdSpoutReprojection = !config.HmdSpoutReprojection;
+        }
+
         public enum MenuState
         {
             MenuTop,
@@ -306,6 +315,7 @@ namespace CameraPlus.UI
                                 var y = PluginConfig.Instance.AvatarSpoutPositionOffsetY;
                                 if (MenuUI.DoubleSpinBox(6, 23, ref y, 1, 10, -Screen.height, Screen.height, 0, 6, 2))
                                     PluginConfig.Instance.AvatarSpoutPositionOffsetY =y;
+                                DrawHmdSpoutToggle(26);
                                 break;
                         }
                         if (MenuUI.Button(0, 36, "Back top menu", 12, 2))
@@ -852,6 +862,7 @@ namespace CameraPlus.UI
                                     if (MenuUI.Button(8, 6, "Disconnect", 4, 3))
                                         _cameraPlus.DisableSpoutScreen();
                                 }
+                                DrawHmdSpoutToggle(14);
 
                                 break;
                         }

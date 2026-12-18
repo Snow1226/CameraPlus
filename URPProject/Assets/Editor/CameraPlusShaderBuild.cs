@@ -37,7 +37,7 @@ public static class CameraPlusShaderBuild
             var names = shaders.Select(s => s.name).ToArray();
             foreach (var required in new[] { "Hidden/CameraPlus/DesktopComposite", "BeatSaber/BlitCopyWithDepth",
                 "BeatSaber/Unlit/Transparent", "Hidden/Klak/Spout/Blit",
-                "Hidden/CameraPlus/SpoutComposite", "Effect/DepthOfFieldGauss", "Effect/Glitch", "Effect/Outline", "Effect/DotEffect", "Effect/Wipe" })
+                "CameraPlus/HmdSpoutSbs", "Hidden/CameraPlus/SpoutComposite", "Effect/DepthOfFieldGauss", "Effect/Glitch", "Effect/Outline", "Effect/DotEffect", "Effect/Wipe" })
                 if (!names.Contains(required)) throw new InvalidOperationException("Missing shader: " + required);
             if (names.Distinct().Count() != names.Length) throw new InvalidOperationException("Duplicate shader names.");
         }

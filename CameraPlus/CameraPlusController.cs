@@ -77,6 +77,7 @@ namespace CameraPlus
         private void Start()
         {
             ShaderLoad();
+            gameObject.AddComponent<HmdSpoutScreen>();
 
             ScreenCamera = new GameObject("Screen Camera").AddComponent<ScreenCameraBehaviour>();
             ScreenCamera.transform.SetParent(transform);

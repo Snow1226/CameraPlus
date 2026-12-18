@@ -57,6 +57,7 @@
     <None Include="Assets\Shaders\wip\Unlit-Alpha 2.shader" />
     <None Include="Assets\Shaders\Effect-Wipe.shader" />
     <None Include="Assets\Shaders\BeatSaber-BlitCopyWithDepth.shader" />
+    <None Include="Assets\Shaders\HmdSpoutSbs.shader" />
     <None Include="Assets\Shaders\CameraPlusUrpUnlit.hlsl" />
     <None Include="Assets\Shaders\Effect-Outline.shader" />
     <None Include="Assets\Shaders\wip\Unlit-Alpha Wip1.shader" />

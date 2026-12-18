@@ -1,6 +1,7 @@
 using System;
 using System.IO.MemoryMappedFiles;
 using System.Text;
+using System.Threading;
 using CameraPlus.Configuration;
 using Klak.Spout;
 using Newtonsoft.Json;
@@ -25,6 +26,7 @@ namespace CameraPlus.Behaviours
         private MemoryMappedFile _memoryMappedFile;
         private MemoryMappedViewAccessor _memoryMappedViewAccessor;
         private string _memoryMappedFileName;
+        private Mutex _cameraMutex;
 
         private SpoutResources _spoutResources;
         
@@ -33,13 +35,12 @@ namespace CameraPlus.Behaviours
         private void OnEnable()
         {
             _spoutCameraEnabled = true;
-            WriteMemoryMappedData();
         }
 
         private void OnDisable()
         {
             _spoutCameraEnabled = false;
-            WriteMemoryMappedData();
+            WriteMemoryMappedData(_lastPosition, _lastRotation, _lastFov);
         }
         
         private void OnDestroy()
@@ -52,12 +53,15 @@ namespace CameraPlus.Behaviours
 
             _memoryMappedFile?.Dispose();
             _memoryMappedFile = null;
+            _cameraMutex?.Dispose();
+            _cameraMutex = null;
         }
 
         internal void AddSpoutScreen(string spoutName, CameraPlusBehaviour parentBhaviour)
         {
             _parentBhaviour = parentBhaviour;
             _memoryMappedFileName = $"VMCSpout.Camera.{spoutName}";
+            _cameraMutex = new Mutex(false, $"VMCSpout.Camera.Mutex.{spoutName}");
 
             _spoutResources = SpoutResources.CreateInstance<SpoutResources>();
             _spoutResources.blitShader = Plugin.cameraController.Shaders["Hidden/Klak/Spout/Blit"];
@@ -80,7 +84,6 @@ namespace CameraPlus.Behaviours
             _spoutReceiver.SetResources(_spoutResources);
             // Klak owns this buffer and resizes it when the sender changes resolution.
             _spoutReceiver.sourceName = spoutName;
-            WriteMemoryMappedData();
             Plugin.Log.Notice($"Spout: waiting for {spoutName} on {parentBhaviour._cam.name}");
         }
 
@@ -126,40 +129,47 @@ namespace CameraPlus.Behaviours
             _image.material.SetFloat("_Threshold", threshold);
         }
 
-        public void WriteMemoryMappedData()
+        private Vector3 _lastPosition;
+        private Quaternion _lastRotation = Quaternion.identity;
+        private float _lastFov;
+
+        private void WriteCameraData(SpoutCameraData cameraData)
         {
-            if (_parentBhaviour == null)
+            byte[] payload = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(cameraData));
+            if (payload.Length + sizeof(int) > MemoryMappedCapacity)
+            {
+                Plugin.Log.Error($"Memory mapped payload too large: {payload.Length}");
                 return;
+            }
 
             try
             {
-                if (_memoryMappedViewAccessor == null)
-                {
-                    _memoryMappedFile = MemoryMappedFile.CreateOrOpen(_memoryMappedFileName, MemoryMappedCapacity, MemoryMappedFileAccess.ReadWrite);
-                    _memoryMappedViewAccessor = _memoryMappedFile.CreateViewAccessor(0, MemoryMappedCapacity, MemoryMappedFileAccess.ReadWrite);
-                }
-
-                SpoutCameraData cameraData = new SpoutCameraData(_spoutCameraEnabled, _memoryMappedFileName, _parentBhaviour._cam.transform.position, _parentBhaviour._cam.transform.rotation, _parentBhaviour._cam.fieldOfView);
-                byte[] payload = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(cameraData));
-
-                if (payload.Length + sizeof(int) > MemoryMappedCapacity)
-                {
-                    Plugin.Log.Error($"Memory mapped payload too large: {payload.Length}");
+                // Allow a short wait for the final OnDisable notification.
+                if (!_cameraMutex.WaitOne(_spoutCameraEnabled ? 0 : 10))
                     return;
-                }
-
-                _memoryMappedViewAccessor.Write(0, payload.Length);
-                _memoryMappedViewAccessor.WriteArray(sizeof(int), payload, 0, payload.Length);
-                _memoryMappedViewAccessor.Flush();
             }
-            catch (Exception ex)
+            catch (AbandonedMutexException)
             {
-                Plugin.Log.Error($"WriteMemoryMappedData failed: {ex}");
+                // Ownership transferred to us. Replace any incomplete frame.
+            }
+
+            try
+            {
+                _memoryMappedViewAccessor.Write(0, 0);
+                _memoryMappedViewAccessor.WriteArray(sizeof(int), payload, 0, payload.Length);
+                _memoryMappedViewAccessor.Write(0, payload.Length);
+            }
+            finally
+            {
+                _cameraMutex.ReleaseMutex();
             }
         }
-        
-        public void WriteMemoryMappedDataMovementScript(Vector3 pos, Quaternion rot, float fov)
+
+        internal void WriteMemoryMappedData(Vector3 pos, Quaternion rot, float fov)
         {
+            _lastPosition = pos;
+            _lastRotation = rot;
+            _lastFov = fov;
             if (_parentBhaviour == null)
                 return;
 
@@ -172,17 +182,7 @@ namespace CameraPlus.Behaviours
                 }
 
                 SpoutCameraData cameraData = new SpoutCameraData(_spoutCameraEnabled, _memoryMappedFileName, pos, rot, fov);
-                byte[] payload = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(cameraData));
-
-                if (payload.Length + sizeof(int) > MemoryMappedCapacity)
-                {
-                    Plugin.Log.Error($"Memory mapped payload too large: {payload.Length}");
-                    return;
-                }
-
-                _memoryMappedViewAccessor.Write(0, payload.Length);
-                _memoryMappedViewAccessor.WriteArray(sizeof(int), payload, 0, payload.Length);
-                _memoryMappedViewAccessor.Flush();
+                WriteCameraData(cameraData);
             }
             catch (Exception ex)
             {

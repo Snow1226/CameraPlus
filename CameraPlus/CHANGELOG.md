@@ -1,3 +1,9 @@
+# v8.1.0 Changes
+- Fix TurnTuHead Rotation, Add FirstPessonSpout(HMD)
+
+# v8.0.0 Changes
+- Support BeatSaber v1.47.0
+ 
 # v7.8.1 Changes
 - Added position offset to avatar screen.
 - Change far clip 1000 to 5000  
