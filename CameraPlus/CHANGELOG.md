@@ -1,3 +1,10 @@
+# v7.9.1 Changes
+- Fixed an issue where the Spout was misaligned in FloorAdjust
+
+# v7.9.0 Changes
+- Add HMD Spout Screen
+- Fixed flickering that occurred when TurnToHead was enabled
+
 # v7.8.3 Changes
 - Fixed an issue where the camera's position would occasionally become incorrect.
 

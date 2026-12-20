@@ -497,10 +497,14 @@ namespace CameraPlus.Behaviours
 
         private void SendThirdPersonPose(bool trackHead, Camera head, Vector3 localAngles)
         {
-            if (!_initializeExternalSender && !spoutReceiverScreen) return;
-
-            // The avatar stays at the tracking origin. Never send the map's world translation.
             var rig = _cam.transform;
+            // Spout overlays the rendered view, so use the final world pose.
+            if (spoutReceiverScreen)
+                spoutReceiverScreen.WriteMemoryMappedData(rig.position, rig.rotation, FOV);
+
+            if (!_initializeExternalSender) return;
+
+            // VMCProtocol keeps the avatar at the tracking origin.
             var room = RoomAdjustPatch.rotation;
             var inverseRoom = Quaternion.Inverse(room);
             var position = inverseRoom * (rig.localPosition - RoomAdjustPatch.position);
@@ -519,10 +523,7 @@ namespace CameraPlus.Behaviours
             else
                 _lastAvatarAim = null;
 
-            if (_initializeExternalSender)
-                Plugin.cameraController.externalSender.SendCameraPose(this, position, rotation);
-            if (spoutReceiverScreen)
-                spoutReceiverScreen.WriteMemoryMappedData(position, rotation, FOV);
+            Plugin.cameraController.externalSender.SendCameraPose(this, position, rotation);
         }
 
         protected virtual void LateUpdate()
