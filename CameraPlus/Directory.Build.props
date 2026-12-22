@@ -7,7 +7,7 @@
     <PluginId>CameraPlus</PluginId>
     <PluginName>CameraPlus</PluginName>
     <Authors>Various Modders</Authors>
-    <Version>7.9.1</Version>
+    <Version>7.9.2</Version>
     <GameVersion>1.44.1</GameVersion>
     <GameVersion Condition="'$(Configuration)' == 'Debug-v1.40.8' Or '$(Configuration)' == 'Release-v1.40.8'">1.40.8</GameVersion>
     <Description>CameraPlus is a Beat Saber mod that allows for multiple wide FOV cameras with smoothed movement.</Description>

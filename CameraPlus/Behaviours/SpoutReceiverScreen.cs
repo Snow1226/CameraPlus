@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO.MemoryMappedFiles;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using CameraPlus.Configuration;
 using Newtonsoft.Json;
@@ -26,6 +27,7 @@ namespace CameraPlus.Behaviours
         private CameraPlusBehaviour _parentBhaviour;
         private SpoutReceiver _spoutReceiver;
         private RenderTexture _renderTexture;
+        private Mutex _cameraMutex;
         private MemoryMappedFile _memoryMappedFile;
         private MemoryMappedViewAccessor _memoryMappedViewAccessor;
         private string _memoryMappedFileName;
@@ -62,6 +64,8 @@ namespace CameraPlus.Behaviours
 
             _memoryMappedFile?.Dispose();
             _memoryMappedFile = null;
+            _cameraMutex?.Dispose();
+            _cameraMutex = null;
         }
 
         internal void AddSpoutScreen(string spoutName, CameraPlusBehaviour parentBhaviour)
@@ -152,6 +156,8 @@ namespace CameraPlus.Behaviours
 
             try
             {
+                if (_cameraMutex == null)
+                    _cameraMutex = new Mutex(false, "VMCSpout.Mutex." + _memoryMappedFileName);
                 if (_memoryMappedViewAccessor == null)
                 {
                     _memoryMappedFile = MemoryMappedFile.CreateOrOpen(_memoryMappedFileName, MemoryMappedCapacity, MemoryMappedFileAccess.ReadWrite);
@@ -167,9 +173,31 @@ namespace CameraPlus.Behaviours
                     return;
                 }
 
-                _memoryMappedViewAccessor.Write(0, payload.Length);
-                _memoryMappedViewAccessor.WriteArray(sizeof(int), payload, 0, payload.Length);
-                _memoryMappedViewAccessor.Flush();
+                try
+                {
+                    // Normal frames can be skipped. Allow time for the final disable message.
+                    if (!_cameraMutex.WaitOne(_spoutCameraEnabled ? 0 : 100))
+                    {
+                        if (!_spoutCameraEnabled)
+                            Plugin.Log.Error("Timed out disabling Spout camera " + _memoryMappedFileName);
+                        return;
+                    }
+                }
+                catch (AbandonedMutexException)
+                {
+                    // We own the mutex and can replace the previous snapshot.
+                }
+
+                try
+                {
+                    _memoryMappedViewAccessor.Write(0, 0);
+                    _memoryMappedViewAccessor.WriteArray(sizeof(int), payload, 0, payload.Length);
+                    _memoryMappedViewAccessor.Write(0, payload.Length);
+                }
+                finally
+                {
+                    _cameraMutex.ReleaseMutex();
+                }
             }
             catch (Exception ex)
             {

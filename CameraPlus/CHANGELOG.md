@@ -1,3 +1,6 @@
+# v7.9.2 Changes
+- Fixed an issue where the video received by SpoutCamera would flicker under certain settings. A corresponding updated version of VMCSpout (the sender) is also required.
+
 # v7.9.1 Changes
 - Fixed an issue where the Spout was misaligned in FloorAdjust
 

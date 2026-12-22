@@ -2,6 +2,12 @@
 
     <Import Project="CameraPlus.csproj.user" Condition="Exists('CameraPlus.csproj.user')"/>
 
+    <!-- BSManager stores versioned instances alongside the selected game. -->
+    <PropertyGroup Condition="'$(GameVersion)' == '1.40.8' And '$(BeatSaberDir)' != ''">
+        <_VersionedGameDir>$([MSBuild]::NormalizePath('$(BeatSaberDir)', '..', '$(GameVersion)'))</_VersionedGameDir>
+        <BeatSaberDir Condition="Exists('$(_VersionedGameDir)/Beat Saber_Data/Managed')">$(_VersionedGameDir)</BeatSaberDir>
+    </PropertyGroup>
+
     <PropertyGroup>
         <TargetFramework>net472</TargetFramework>
         <!-- Some features of the latest version of C# aren't available in Beat Saber. Refer to the unity docs for info -->
