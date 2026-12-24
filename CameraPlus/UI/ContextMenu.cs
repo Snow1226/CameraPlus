@@ -172,6 +172,7 @@ namespace CameraPlus.UI
 
             if (_showMenu && _cameraPlus)
             {
+                GUI.depth = -1000;
                 Vector3 scale;
                 float originalWidth = 1600f;
                 float originalHeight = 900f;

@@ -61,7 +61,6 @@ namespace CameraPlus.Behaviours
         {
             _parentBhaviour = parentBhaviour;
             _memoryMappedFileName = $"VMCSpout.Camera.{spoutName}";
-            _cameraMutex = new Mutex(false, $"VMCSpout.Camera.Mutex.{spoutName}");
 
             _spoutResources = SpoutResources.CreateInstance<SpoutResources>();
             _spoutResources.blitShader = Plugin.cameraController.Shaders["Hidden/Klak/Spout/Blit"];
@@ -145,8 +144,12 @@ namespace CameraPlus.Behaviours
             try
             {
                 // Allow a short wait for the final OnDisable notification.
-                if (!_cameraMutex.WaitOne(_spoutCameraEnabled ? 0 : 10))
+                if (!_cameraMutex.WaitOne(_spoutCameraEnabled ? 0 : 100))
+                {
+                    if (!_spoutCameraEnabled)
+                        Plugin.Log.Error("Timed out disabling Spout camera " + _memoryMappedFileName);
                     return;
+                }
             }
             catch (AbandonedMutexException)
             {
@@ -175,6 +178,8 @@ namespace CameraPlus.Behaviours
 
             try
             {
+                if (_cameraMutex == null)
+                    _cameraMutex = new Mutex(false, "VMCSpout.Mutex." + _memoryMappedFileName);
                 if (_memoryMappedViewAccessor == null)
                 {
                     _memoryMappedFile = MemoryMappedFile.CreateOrOpen(_memoryMappedFileName, MemoryMappedCapacity, MemoryMappedFileAccess.ReadWrite);

@@ -7,6 +7,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.Rendering.RenderGraphModule;
 
 namespace CameraPlus.Behaviours
 {
@@ -17,7 +18,8 @@ namespace CameraPlus.Behaviours
     public class ScreenCameraBehaviour : MonoBehaviour
     {
         private Camera _cam;
-        private CommandBuffer _commands;
+        private DesktopPass _desktopPass;
+        private UniversalAdditionalCameraData _cameraData;
         private bool _logDesktop = true;
         private MaterialPropertyBlock _properties;
         private List<CameraPlusBehaviour> _cameras;
@@ -74,11 +76,11 @@ namespace CameraPlus.Behaviours
             _cam.cullingMask = 0;
             _cam.depth = 1000;
             _compositeMaterial = new Material(Plugin.cameraController.Shaders["Hidden/CameraPlus/DesktopComposite"]);
-            _commands = new CommandBuffer { name = "CameraPlus desktop" };
+            _desktopPass = new DesktopPass(this);
             _properties = new MaterialPropertyBlock();
-            var data = gameObject.AddComponent<UniversalAdditionalCameraData>();
-            data.allowXRRendering = false;
-            data.renderPostProcessing = false;
+            _cameraData = gameObject.AddComponent<UniversalAdditionalCameraData>();
+            _cameraData.allowXRRendering = false;
+            _cameraData.renderPostProcessing = false;
             _cam.clearFlags = CameraClearFlags.SolidColor;
             _cam.backgroundColor = Color.black;
 
@@ -113,8 +115,8 @@ namespace CameraPlus.Behaviours
             ScreenSpoutReceiver = null;
         }
 
-        private void OnEnable() => RenderPipelineManager.endCameraRendering += OnCameraRendered;
-        private void OnDisable() => RenderPipelineManager.endCameraRendering -= OnCameraRendered;
+        private void OnEnable() => RenderPipelineManager.beginCameraRendering += BeforeCameraRendering;
+        private void OnDisable() => RenderPipelineManager.beginCameraRendering -= BeforeCameraRendering;
 
         private void OnDestroy()
         {
@@ -122,64 +124,111 @@ namespace CameraPlus.Behaviours
             Destroy(_glitchMaterial);
             Destroy(_outlineMaterial);
             Destroy(_dotMateial);
-            _commands?.Release();
             Destroy(_compositeMaterial);
             Destroy(_spoutMaterial);
             Destroy(_spoutTexture);
         }
 
-        private void OnCameraRendered(ScriptableRenderContext context, Camera camera)
+        private void BeforeCameraRendering(ScriptableRenderContext context, Camera camera)
         {
             if (camera != _cam) return;
 
+            // Run immediate blits before URP starts recording the desktop camera.
             var previous = RenderTexture.active;
             try
             {
-                _commands.Clear();
-                _commands.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
-                Composite();
-                _commands.SetViewport(new Rect(0, 0, Screen.width, Screen.height));
-                RenderTexture.active = null;
-                Graphics.ExecuteCommandBuffer(_commands);
-                if (_logDesktop && _cameras.Count > 0)
+                foreach (var c in _cameras)
                 {
-                    _logDesktop = false;
-                    foreach (var c in _cameras)
-                    {
-                        if (!c || !c._camRenderTexture) continue;
-                        var rt = c._camRenderTexture;
-                        Plugin.Log.Notice($"Desktop {Screen.width}x{Screen.height}: {c._cam.name} RT={rt.width}x{rt.height} ready={rt.IsCreated()} viewport={c.ScreenRect} visible={c.renderScreen}");
-                    }
+                    if (!c || !c.renderScreen || !c._camRenderTexture || !c._camRenderTexture.IsCreated()) continue;
+                    if (c.effectElements.enableDOF) PostEffect.DepthOfField(c, c._camRenderTexture, _dofMaterial ??= new Material(Plugin.cameraController.Shaders["Effect/DepthOfFieldGauss"]));
+                    if (c.effectElements.enableGlitch) PostEffect.Glitch(c, c._camRenderTexture, _glitchMaterial ??= new Material(Plugin.cameraController.Shaders["Effect/Glitch"]));
+                    if (c.effectElements.enableOutline) PostEffect.Outline(c, c._camRenderTexture, _outlineMaterial ??= new Material(Plugin.cameraController.Shaders["Effect/Outline"]));
+                    if (c.effectElements.enableDot) PostEffect.Dot(c, c._camRenderTexture, _dotMateial ??= new Material(Plugin.cameraController.Shaders["Effect/DotEffect"]));
                 }
             }
             finally
             {
                 RenderTexture.active = previous;
             }
+            _cameraData.scriptableRenderer.EnqueuePass(_desktopPass);
         }
 
-        private void Composite()
+        // URP runs AfterRendering between the final blit and the overlay UI.
+        // Compositing in endCameraRendering would cover the IMGUI context menu.
+        private sealed class DesktopPass : ScriptableRenderPass
         {
+            private readonly ScreenCameraBehaviour _screen;
+
+            internal DesktopPass(ScreenCameraBehaviour screen)
+            {
+                _screen = screen;
+                // In compatibility mode the final blit is +1 and UI is +2.
+                // This pass is enqueued before URP adds its UI pass.
+                renderPassEvent = RenderPassEvent.AfterRendering + 2;
+            }
+
+            [System.Obsolete("Used by URP compatibility mode")]
+            public override void Execute(ScriptableRenderContext context, ref RenderingData renderingData)
+            {
+                var commands = CommandBufferPool.Get("CameraPlus desktop");
+                try
+                {
+                    commands.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+                    _screen.Composite(CommandBufferHelpers.GetRasterCommandBuffer(commands));
+                    context.ExecuteCommandBuffer(commands);
+                }
+                finally
+                {
+                    CommandBufferPool.Release(commands);
+                }
+            }
+
+            private sealed class PassData
+            {
+                internal ScreenCameraBehaviour Screen;
+            }
+
+            public override void RecordRenderGraph(RenderGraph graph, ContextContainer frameData)
+            {
+                var resources = frameData.Get<UniversalResourceData>();
+                using var builder = graph.AddRasterRenderPass<PassData>("CameraPlus desktop", out var data);
+                data.Screen = _screen;
+                builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.ReadWrite);
+                builder.SetRenderFunc(static (PassData pass, RasterGraphContext context) =>
+                    pass.Screen.Composite(context.cmd));
+            }
+        }
+
+        private void Composite(RasterCommandBuffer commands)
+        {
+            if (_logDesktop && _cameras.Count > 0)
+            {
+                _logDesktop = false;
+                foreach (var c in _cameras)
+                {
+                    if (!c || !c._camRenderTexture) continue;
+                    var rt = c._camRenderTexture;
+                    Plugin.Log.Notice($"Desktop {Screen.width}x{Screen.height}: {c._cam.name} RT={rt.width}x{rt.height} ready={rt.IsCreated()} viewport={c.ScreenRect} visible={c.renderScreen}");
+                }
+            }
+
             foreach (CameraPlusBehaviour c in _cameras)
             {
                 if (c && c.renderScreen && c._camRenderTexture && c._camRenderTexture.IsCreated())
                 {
-                    if (c.effectElements.enableDOF) PostEffect.DepthOfField(c, c._camRenderTexture, _dofMaterial ??= new Material(Plugin.cameraController.Shaders["Effect/DepthOfFieldGauss"]));
-                    if (c.effectElements.enableGlitch) PostEffect.Glitch(c, c._camRenderTexture, _glitchMaterial ??= new Material(Plugin.cameraController.Shaders["Effect/Glitch"]));
-                    if (c.effectElements.enableOutline) PostEffect.Outline(c, c._camRenderTexture, _outlineMaterial ??= new Material(Plugin.cameraController.Shaders["Effect/Outline"]));
-                    if (c.effectElements.enableDot) PostEffect.Dot(c, c._camRenderTexture, _dotMateial ??= new Material(Plugin.cameraController.Shaders["Effect/DotEffect"]));
                     var rect = c.ScreenRect;
                     if (rect.width <= 0 || rect.height <= 0) continue;
                     _properties.Clear();
                     _properties.SetTexture("_MainTex", c._camRenderTexture);
                     _properties.SetFloat("_Aspect", rect.width / rect.height);
                     _properties.SetFloat("_Wipe", PostEffect.ConfigureWipe(c, _properties));
-                    _commands.SetViewport(rect);
-                    _commands.DrawProcedural(Matrix4x4.identity, _compositeMaterial, 0,
+                    commands.SetViewport(rect);
+                    commands.DrawProcedural(Matrix4x4.identity, _compositeMaterial, 0,
                         MeshTopology.Triangles, 3, 1, _properties);
                 }
             }
 
+            commands.SetViewport(new Rect(0, 0, Screen.width, Screen.height));
             if (ScreenSpoutReceiver)
             {
                 if ((SceneManager.GetActiveScene().name == "MainMenu" && PluginConfig.Instance.AvatarSpoutInMenu) ||
@@ -192,8 +241,7 @@ namespace CameraPlus.Behaviours
                     _spoutMaterial.SetVector("_Offset", _spoutScreenOffset);
 
                     _spoutMaterial.mainTexture = _spoutTexture;
-                    _commands.SetViewport(new Rect(0, 0, Screen.width, Screen.height));
-                    _commands.DrawProcedural(Matrix4x4.identity, _spoutMaterial, 1, MeshTopology.Triangles, 3);
+                    commands.DrawProcedural(Matrix4x4.identity, _spoutMaterial, 1, MeshTopology.Triangles, 3);
                 }
             }
         }
