@@ -111,6 +111,7 @@ namespace CameraPlus.Behaviours
             XRSettings.showDeviceView = false;
 
             Config.ConfigChangedEvent += PluginOnConfigChangedEvent;
+            Config.Storage.Watch();
 
             _cameraOrigin = new GameObject("CameraPlusOrigin").AddComponent<CameraOrigin>();
             _cameraOrigin.transform.SetParent(transform);
@@ -296,6 +297,7 @@ namespace CameraPlus.Behaviours
         protected virtual void OnDestroy()
         {
             Config.ConfigChangedEvent -= PluginOnConfigChangedEvent;
+            Config.Storage.Dispose();
             Plugin.cameraController.ActiveSceneChanged -= SceneManager_activeSceneChanged;
 
             _cameraMovement?.Shutdown();
@@ -442,6 +444,7 @@ namespace CameraPlus.Behaviours
 
         protected virtual void Update()
         {
+            Config.PollConfigChanges();
             // Only toggle the main camera in/out of third person with f1, not any extra cams
             if (_isMainCamera)
             {
@@ -498,9 +501,11 @@ namespace CameraPlus.Behaviours
         private void SendThirdPersonPose(bool trackHead, Camera head, Vector3 localAngles)
         {
             var rig = _cam.transform;
-            // Spout overlays the rendered view, so use the final world pose.
             if (spoutReceiverScreen)
-                spoutReceiverScreen.WriteMemoryMappedData(rig.position, rig.rotation, FOV);
+            {
+                _cameraOrigin.GetSpoutPose(rig, out var spoutPosition, out var spoutRotation);
+                spoutReceiverScreen.WriteMemoryMappedData(spoutPosition, spoutRotation, FOV);
+            }
 
             if (!_initializeExternalSender) return;
 

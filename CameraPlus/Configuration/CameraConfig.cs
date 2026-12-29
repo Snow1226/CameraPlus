@@ -287,9 +287,8 @@ namespace CameraPlus.Configuration
         public bool Notes { get => _visibleObject.notes; set { _visibleObject.notes = value; SetCullingMask(visibleObject); } }
         public DebriVisibility Debris { get => _visibleObject.debris; set { _visibleObject.debris = value; SetCullingMask(visibleObject); } }
 
-        private bool _saving = false;
+        internal readonly CameraConfigFile Storage;
         public event Action<CameraConfig> ConfigChangedEvent;
-        private readonly FileSystemWatcher _configWatcher;
         internal bool configLoaded = false;
         public Vector2 ScreenPosition
         {
@@ -553,7 +552,9 @@ namespace CameraPlus.Configuration
         }
         public CameraConfig(string configPath)
         {
+            CameraConfigFile.Flush();
             FilePath = configPath;
+            Storage = new CameraConfigFile(FilePath);
             if (!Directory.Exists(Path.GetDirectoryName(FilePath)))
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
             if (File.Exists(FilePath))
@@ -573,69 +574,55 @@ namespace CameraPlus.Configuration
                 _thirdPersonRot.x = 15.0f;
             }
             Save();
-
-            _configWatcher = new FileSystemWatcher(Path.GetDirectoryName(FilePath))
-            {
-                NotifyFilter = NotifyFilters.LastWrite,
-                Filter = Path.GetFileName(FilePath),
-                EnableRaisingEvents = true
-            };
-            _configWatcher.Changed += ConfigWatcherOnChanged;
-        }
-        ~CameraConfig()
-        {
-            _configWatcher.Changed -= ConfigWatcherOnChanged;
         }
 
         public void Save()
         {
-            string json;
-            _saving = true;
             try
             {
-                json = JsonConvert.SerializeObject(this, Formatting.Indented);
-                File.WriteAllText(FilePath, json);
+                Storage.Save(JsonConvert.SerializeObject(this, Formatting.Indented));
             }
             catch (Exception ex)
             {
-                Plugin.Log.Error($"Failed to save {cam.name}\n{ex}");
+                Plugin.Log.Error($"Failed to serialize {FilePath}: {ex}");
             }
-            _saving = false;
         }
+
         public bool Load()
         {
+            CameraConfigFile.Flush();
             try
             {
-                if (File.Exists(FilePath))
-                {
-                    var jsondata = File.ReadAllText(FilePath);
-                    jsondata = jsondata.Replace("FirstPesron", "FirstPerson");//Old version Typo correction process
-                    JsonConvert.PopulateObject(jsondata, this);
-                }
+                return !File.Exists(FilePath) || ApplyJson(File.ReadAllText(FilePath));
             }
             catch (Exception ex)
             {
-                Plugin.Log.Error($"Config json read error.\n{ex.Message}");
+                Plugin.Log.Error($"Failed to read {FilePath}: {ex}");
                 return false;
             }
-            return true;
         }
 
-        private void ConfigWatcherOnChanged(object sender, FileSystemEventArgs fileSystemEventArgs)
+        private bool ApplyJson(string json)
         {
-            if (_saving)
+            try
             {
-                //_saving = false;
-                return;
+                JsonConvert.PopulateObject(json.Replace("FirstPesron", "FirstPerson"), this);
+                return true;
             }
-
-            Load();
-
-            if (ConfigChangedEvent != null)
+            catch (Exception ex)
             {
-                ConfigChangedEvent(this);
+                Plugin.Log.Error($"Invalid camera config {FilePath}: {ex.Message}");
+                return false;
             }
         }
+
+        internal void PollConfigChanges()
+        {
+            var json = Storage.Poll(Time.unscaledTime);
+            if (json != null && ApplyJson(json))
+                ConfigChangedEvent?.Invoke(this);
+        }
+
         internal virtual void SetCullingMask(VisibleObject visibleObject = null)
         {
             if (!cam) return;

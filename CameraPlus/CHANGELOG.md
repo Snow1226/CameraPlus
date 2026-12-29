@@ -1,3 +1,10 @@
+# v7.9.4 Changes
+- Fixed an issue where the movement of the Origin was included in the Spout camera position data being sent.
+- Fixed an error that occurred when HMDSpout was not receiving any data.
+- 
+# v7.9.3 Changes
+- Modification of the configuration file saving algorithm.  
+  
 # v7.9.2 Changes
 - Fixed an issue where the video received by SpoutCamera would flicker under certain settings. A corresponding updated version of VMCSpout (the sender) is also required.
 

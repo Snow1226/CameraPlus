@@ -45,6 +45,15 @@ namespace CameraPlus.Behaviours
 
         }
 
+        internal void GetSpoutPose(Transform camera, out Vector3 position, out Quaternion rotation)
+        {
+            // Undo only the track motion applied by UpdatePose (Origin * inverse(RoomAdjust)).
+            // Multiplayer translation is added in world space, outside that rotation.
+            var inverseTrack = Quaternion.Inverse(_rotation);
+            position = _multiOffsetPosition + inverseTrack * (camera.position - (_position + _multiOffsetPosition));
+            rotation = inverseTrack * camera.rotation;
+        }
+
         internal void GetVmcPose(Transform camera, out Vector3 position, out Quaternion rotation)
         {
             var origin = Plugin.cameraController.origin;
