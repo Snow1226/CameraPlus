@@ -62,6 +62,7 @@ namespace CameraPlus
         {
             if(cameraController)
                 GameObject.Destroy(cameraController);
+            CameraConfigFile.Flush();
             _harmony.UnpatchSelf();
         }
     }

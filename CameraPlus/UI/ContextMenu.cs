@@ -268,7 +268,6 @@ namespace CameraPlus.UI
                         if (MenuUI.Button(0, 40, "Close Menu", 6, 3))
                         {
                             Plugin.cameraController.CloseContextMenu();
-                            _cameraPlus.Config.Save();
                         }
                         break;
                     /////////////////////////////////////////////////////////////////////////////////////

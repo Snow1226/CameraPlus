@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.IO.MemoryMappedFiles;
 using CameraPlus.Configuration;
 using CameraPlus.HarmonyPatches;
 using CameraPlus.Utilities;
@@ -96,7 +98,7 @@ namespace CameraPlus.Behaviours
         }
 
         // Klak's public component performs a full SBS blit in Update. Bind its low-level
-        // receiver once so the HMD shader can sample the native texture directly.
+        // receiver once to copy the latest SBS frame just before rendering.
         private void StartReceiver()
         {
             try
@@ -106,7 +108,7 @@ namespace CameraPlus.Behaviours
                 _receive = (Action)Delegate.CreateDelegate(typeof(Action), _receiver, "Update");
                 _texture = (Func<Texture2D>)Delegate.CreateDelegate(typeof(Func<Texture2D>), _receiver, "get_Texture");
                 EnableKeyword("HMD_DIRECT_SPOUT");
-                Plugin.Log.Notice("VMCSpoutHMD: direct texture, before-render receive");
+                Plugin.Log.Notice("VMCSpoutHMD: buffered texture, before-render receive");
             }
             catch (Exception ex)
             {
@@ -114,21 +116,100 @@ namespace CameraPlus.Behaviours
             }
         }
 
+        private float _nextProbe;
+        private float _startupDeadline;
+        private bool _sourceAvailable;
+        private volatile bool _sharedResourceFailed;
+        private RenderTexture _display;
+
+        private void OnLog(string message, string stack, LogType type)
+        {
+            // This callback can run on the render thread. Only signal the main thread.
+            if (message != null && message.Contains("OpenSharedResource (VMCSpoutHMD)"))
+                _sharedResourceFailed = true;
+        }
+
+        private uint _sourceHandle;
+        private uint _failedHandle;
+
+        private static uint ReadSourceHandle()
+        {
+            // Spout SharedTextureInfo starts with uint32 shareHandle, width, height.
+            // Close both objects immediately so we never keep a stopped sender's map alive.
+            try
+            {
+                using (var map = MemoryMappedFile.OpenExisting(SourceName, MemoryMappedFileRights.Read))
+                using (var info = map.CreateViewAccessor(0, 12, MemoryMappedFileAccess.Read))
+                {
+                    if (info.ReadUInt32(4) < 2 || info.ReadUInt32(8) == 0) return 0;
+                    return info.ReadUInt32(0);
+                }
+            }
+            catch (FileNotFoundException)
+            {
+                return 0;
+            }
+        }
+
+        private bool CheckSource()
+        {
+            float now = Time.realtimeSinceStartup;
+            if (_sharedResourceFailed)
+            {
+                Disconnect();
+                return false;
+            }
+            if (now < _nextProbe) return _sourceAvailable;
+            try
+            {
+                bool listed = Array.IndexOf(SpoutManager.GetSourceNames(), SourceName) >= 0;
+                uint handle = listed ? ReadSourceHandle() : 0;
+                if (handle != _sourceHandle)
+                {
+                    HideScreen();
+                    _sourceHandle = handle;
+                }
+                if (handle == 0) _failedHandle = 0;
+                _sourceAvailable = handle != 0 && handle != _failedHandle;
+                _nextProbe = now + (_sourceAvailable ? 0.1f : 0.5f);
+                return _sourceAvailable;
+            }
+            catch (Exception ex)
+            {
+                HideScreen();
+                _sourceAvailable = false;
+                _nextProbe = now + 2f;
+                Plugin.Log.Warn($"VMCSpoutHMD source check failed: {ex.Message}");
+                return false;
+            }
+        }
+
+        private void Disconnect(Exception error = null)
+        {
+            // A stale sender registration may outlive its D3D resource. Wait for a
+            // new handle, removal and re-registration, or an explicit off/on.
+            _failedHandle = _sourceHandle;
+            _sourceAvailable = false;
+            _sharedResourceFailed = false;
+            _nextProbe = Time.realtimeSinceStartup + 0.5f;
+            HideScreen();
+            Plugin.Log.Warn($"VMCSpoutHMD stopped: {error?.Message ?? "shared texture unavailable"}");
+        }
+
         private void StopReceiver()
         {
-            _receiver?.Dispose();
+            var receiver = _receiver;
             _receiver = null;
             _receive = null;
             _texture = null;
             _receivedFrame = -1;
+            receiver?.Dispose();
         }
 
         private void UseFallback(Exception ex)
         {
             StopReceiver();
             DisableKeyword("HMD_DIRECT_SPOUT");
-            _mask.enabled = _image.enabled = false;
-            _mask.texture = _image.texture = null;
             _fallback = _canvas.gameObject.AddComponent<SpoutReceiver>();
             _fallback.SetResources(Plugin.cameraController.spoutResources);
             _fallback.sourceName = SourceName;
@@ -174,10 +255,21 @@ namespace CameraPlus.Behaviours
             SetVector(rotationId, new Vector4(q.x, q.y, q.z, q.w));
         }
 
-        private void OnEnable() => Application.onBeforeRender += ReceiveBeforeRender;
+        private void OnEnable()
+        {
+            Application.logMessageReceivedThreaded += OnLog;
+            Application.onBeforeRender += ReceiveBeforeRender;
+        }
 
         private void ReceiveBeforeRender()
         {
+            if (!_canvas || !_canvas.gameObject.activeSelf) return;
+            if (!PluginConfig.Instance.HmdSpoutEnabled) { HideScreen(); return; }
+            if (_sharedResourceFailed)
+            {
+                Disconnect();
+                return;
+            }
             UpdateReprojection();
             if (_receiver == null || _receivedFrame == Time.frameCount) return;
             _receivedFrame = Time.frameCount;
@@ -188,7 +280,7 @@ namespace CameraPlus.Behaviours
             }
             catch (Exception ex)
             {
-                UseFallback(ex);
+                Disconnect(ex);
             }
         }
 
@@ -196,6 +288,9 @@ namespace CameraPlus.Behaviours
         {
             if (!PluginConfig.Instance.HmdSpoutEnabled)
             {
+                _sourceHandle = _failedHandle = 0;
+                _sourceAvailable = _sharedResourceFailed = false;
+                _nextProbe = 0f;
                 HideScreen();
                 return;
             }
@@ -203,7 +298,7 @@ namespace CameraPlus.Behaviours
             var head = MainCameraPatch.gameMainCamera;
             if (!head || !head.isActiveAndEnabled)
                 head = Camera.main;
-            if (!head || !head.stereoEnabled)
+            if (!head || !head.stereoEnabled || !CheckSource())
             {
                 HideScreen();
                 return;
@@ -239,31 +334,72 @@ namespace CameraPlus.Behaviours
             if (_fallback)
                 DisplayFrame(_fallback.receivedTexture);
             else if (_receiver == null)
+            {
+                _startupDeadline = Time.realtimeSinceStartup + 0.5f;
                 StartReceiver();
+            }
         }
 
         private void DisplayFrame(Texture frame)
         {
             if (!frame || frame.width < 2 || frame.width % 2 != 0 || frame.height <= 0)
             {
-                _mask.enabled = _image.enabled = false;
+                // Klak needs a render event before its first texture becomes available.
+                if (_image.enabled || Time.realtimeSinceStartup >= _startupDeadline)
+                    Disconnect();
                 return;
+            }
+
+            // Never leave the Canvas holding a sender-owned native texture.
+            if (_receiver != null)
+            {
+                if (!_display || !_display.IsCreated() || _display.width != frame.width || _display.height != frame.height ||
+                    _display.graphicsFormat != frame.graphicsFormat)
+                {
+                    ClearImage();
+                    _display = new RenderTexture(frame.width, frame.height, 0, frame.graphicsFormat);
+                    if (!_display.Create())
+                    {
+                        Disconnect();
+                        return;
+                    }
+                }
+                Graphics.CopyTexture(frame, 0, 0, _display, 0, 0);
+                frame = _display;
             }
             if (_image.texture != frame) _mask.texture = _image.texture = frame;
             _mask.enabled = _image.enabled = true;
         }
 
+        private void ClearImage()
+        {
+            if (_image)
+            {
+                _mask.enabled = _image.enabled = false;
+                _mask.texture = _image.texture = null;
+                _image.canvasRenderer.Clear();
+                _mask.canvasRenderer.Clear();
+            }
+            if (_display) Destroy(_display);
+            _display = null;
+        }
+
         private void HideScreen()
         {
-            if (!_canvas || !_canvas.gameObject.activeSelf) return;
-            _mask.enabled = _image.enabled = false;
-            _mask.texture = _image.texture = null;
-            _canvas.gameObject.SetActive(false);
+            if (_display || (_image && (_image.enabled || _image.texture))) ClearImage();
+            if (_canvas && _canvas.gameObject.activeSelf) _canvas.gameObject.SetActive(false);
+            if (_fallback)
+            {
+                _fallback.enabled = false;
+                Destroy(_fallback);
+                _fallback = null;
+            }
             StopReceiver();
         }
 
         private void OnDisable()
         {
+            Application.logMessageReceivedThreaded -= OnLog;
             Application.onBeforeRender -= ReceiveBeforeRender;
             HideScreen();
         }

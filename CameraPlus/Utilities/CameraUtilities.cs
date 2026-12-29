@@ -43,6 +43,7 @@ namespace CameraPlus.Utilities
             else if (Plugin.cameraController.CurrentProfile !=  string.Empty)
                 path = Path.Combine(ProfilePath, Plugin.cameraController.CurrentProfile, $"{cameraName}.json");
 
+            CameraConfigFile.Flush();
             Plugin.Log.Notice($"Add New Camera : {path}");
             if (!File.Exists(path))
             {
@@ -73,6 +74,7 @@ namespace CameraPlus.Utilities
                 config.FirstPersonPositionOffset = config.DefaultFirstPersonPositionOffset;
                 config.FirstPersonRotationOffset = config.DefaultFirstPersonRotationOffset;
                 config.Save();
+                CameraConfigFile.Flush();
                 Plugin.Log.Notice($"Success creating new camera \"{cameraName}\"");
             }
             else
@@ -108,6 +110,7 @@ namespace CameraPlus.Utilities
                         GameObject.Destroy(removedEntry.gameObject);
                         if (delete)
                         {
+                            CameraConfigFile.Flush();
                             if (File.Exists(removedEntry.Config.FilePath))
                                 File.Delete(removedEntry.Config.FilePath);
                         }
@@ -377,6 +380,7 @@ namespace CameraPlus.Utilities
                 ProfileChange(string.Empty);
             if (Directory.Exists(Path.Combine(ProfilePath, name)))
             {
+                CameraConfigFile.Flush();
                 RemoveProfileCameras(name);
                 Plugin.cameraController.RemoveProfile(name);
                 Directory.Delete(Path.Combine(ProfilePath, name), true);
@@ -414,6 +418,7 @@ namespace CameraPlus.Utilities
 
         internal static void DirectoryCopy(string sourceDirName, string destDirName, bool copySubDirs)
         {
+            CameraConfigFile.Flush();
             DirectoryInfo dir = new DirectoryInfo(sourceDirName);
 
             if (!dir.Exists)

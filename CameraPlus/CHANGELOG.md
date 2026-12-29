@@ -1,3 +1,8 @@
+# v8.1.2 Changes
+- Removed Origin motion from third-person Spout camera poses while preserving room adjustments.
+- Fixed HMD Spout errors when the sender stops or no frames are available.
+- Save camera settings asynchronously and reload external edits on the main thread.
+
 # v8.1.1 Changes
 - Fixed Spout camera alignment when using FloorAdjust.
 - Fixed SpoutCamera flicker under certain settings. This fix also requires an updated VMCSpout sender.
